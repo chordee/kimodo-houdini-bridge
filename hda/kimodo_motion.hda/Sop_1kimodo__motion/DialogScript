@@ -61,6 +61,7 @@
         type    ordinal
         default { "0" }
         menu {
+            "Kimodo-SOMA-RP-v1.2"   "Kimodo-SOMA-RP-v1.2"
             "Kimodo-SOMA-RP-v1.1"   "Kimodo-SOMA-RP-v1.1"
             "Kimodo-SOMA-SEED-v1.1" "Kimodo-SOMA-SEED-v1.1"
             "Kimodo-SOMA-RP-v1"     "Kimodo-SOMA-RP-v1"

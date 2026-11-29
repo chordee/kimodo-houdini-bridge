@@ -55,7 +55,7 @@ normal use:
 | Download Dir | `$HIP/kimodo_cache` | Local folder where finished NPZ files are downloaded from the server over HTTP. |
 | Prompt | `a person walks forward` | Natural language description of the motion. Be specific about body part, direction, speed and style. |
 | Duration (s) | `3.0` | Length of the clip in seconds. At 30 fps, 3 s = 90 frames. |
-| Model | `Kimodo-SOMA-RP-v1.1` | Kimodo model variant. `RP` conditions on a rest pose; `SEED` uses a fixed seed for reproducibility. |
+| Model | `Kimodo-SOMA-RP-v1.2` | Kimodo model variant, named by training data: `RP` = Bones Rigplay 1 (700 h mocap, recommended); `SEED` = BONES-SEED (288 h public subset, mainly for benchmark comparison). |
 | Force Regenerate | `off` | Bypass the server cache and re-run inference even if a matching clip exists. |
 | Constraints File | _(empty)_ | Optional [Kimodo constraints](https://research.nvidia.com/labs/sil/projects/kimodo/docs/key_concepts/constraints.html) JSON file (`*.json`). See [Constraints](#constraints-optional). |
 | Constraints JSON | _(empty)_ | Optional inline constraints JSON; takes precedence over Constraints File. |
@@ -189,7 +189,7 @@ MOCK_MODE=0 docker compose -f docker-compose.bridge.yaml up api -d
 ```
 
 The model is preloaded from the local HuggingFace cache (offline), so the weights must
-be cached first (`huggingface-cli download nvidia/Kimodo-SOMA-RP-v1.1`). It then stays
+be cached first (`hf download nvidia/Kimodo-SOMA-RP-v1.2`). It then stays
 resident in VRAM while the api container runs — stop it to free VRAM.
 
 ---

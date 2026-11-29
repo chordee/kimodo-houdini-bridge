@@ -73,8 +73,8 @@ The server loads the model from the local HuggingFace cache **offline** at start
 (`HF_HUB_OFFLINE=1`), so the weights must be downloaded once first:
 
 ```bash
-docker compose -f docker-compose.bridge.yaml run --rm --no-deps api \
-  huggingface-cli download nvidia/Kimodo-SOMA-RP-v1.1
+docker compose -f docker-compose.bridge.yaml run --rm --no-deps -e HF_HUB_OFFLINE=0 api \
+  hf download nvidia/Kimodo-SOMA-RP-v1.2
 ```
 
 (Repeat for any other model you select in the node, e.g. `nvidia/Kimodo-SOMA-SEED-v1.1`.)

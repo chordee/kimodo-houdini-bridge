@@ -540,7 +540,7 @@ def build_hda(node_name, description, hda_path, generate_cb, skin_sections=None)
     ))
     ptg.append(hou.MenuParmTemplate(
         "model", "Model",
-        ("Kimodo-SOMA-RP-v1.1", "Kimodo-SOMA-SEED-v1.1", "Kimodo-SOMA-RP-v1"),
+        ("Kimodo-SOMA-RP-v1.2", "Kimodo-SOMA-RP-v1.1", "Kimodo-SOMA-SEED-v1.1", "Kimodo-SOMA-RP-v1"),
         default_value=0,
     ))
     ptg.append(hou.ToggleParmTemplate(

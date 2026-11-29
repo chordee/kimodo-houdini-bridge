@@ -64,8 +64,8 @@ export HUGGING_FACE_HUB_TOKEN=$(cat ~/.cache/huggingface/token)   # 或貼上你
 伺服器啟動時從本機 HuggingFace 快取**離線**載入模型(`HF_HUB_OFFLINE=1`),所以權重要先下載一次:
 
 ```bash
-docker compose -f docker-compose.bridge.yaml run --rm --no-deps api \
-  huggingface-cli download nvidia/Kimodo-SOMA-RP-v1.1
+docker compose -f docker-compose.bridge.yaml run --rm --no-deps -e HF_HUB_OFFLINE=0 api \
+  hf download nvidia/Kimodo-SOMA-RP-v1.2
 ```
 
 (若節點會選別的模型,一併下載,例如 `nvidia/Kimodo-SOMA-SEED-v1.1`。)

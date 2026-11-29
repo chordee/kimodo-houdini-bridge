@@ -44,7 +44,7 @@ Duration (s):
     Length of the generated motion in seconds. At 30 fps, 3 s = 90 frames.
 
 Model:
-    Kimodo model variant. Default: Kimodo-SOMA-RP-v1.1.
+    Kimodo model variant. Default: Kimodo-SOMA-RP-v1.2.
 
 Force Regenerate:
     Bypass the server cache and re-run inference even if a matching clip exists.
@@ -147,7 +147,7 @@ Hips (0)
 
 * The server preloads the model and loads weights from the local HuggingFace
   cache offline; the weights must be cached first (a prior generation, or
-  `huggingface-cli download nvidia/Kimodo-SOMA-RP-v1.1`).
+  `hf download nvidia/Kimodo-SOMA-RP-v1.2`).
 * The model stays resident in VRAM while the server runs — stop the api container
   to free it.
 * __mock mode__ (MOCK_MODE=1) returns `dev_reference.npz` without inference, for

@@ -42,7 +42,7 @@ The bridge provides:
 ## Current limitations
 
 - **English prompts only** — Kimodo's text encoder was trained on English descriptions
-- **Slow server startup** — the server preloads the model at startup (and the text encoder loads on CPU); generations afterwards skip the load. The model is read from the local HuggingFace cache offline, so the weights must be cached first (a one-time `huggingface-cli download nvidia/Kimodo-SOMA-RP-v1.1`). Identical requests (same prompt, duration, model) are served from cache and return instantly.
+- **Slow server startup** — the server preloads the model at startup (and the text encoder loads on CPU); generations afterwards skip the load. The model is read from the local HuggingFace cache offline, so the weights must be cached first (a one-time `hf download nvidia/Kimodo-SOMA-RP-v1.2`). Identical requests (same prompt, duration, model) are served from cache and return instantly.
 - **Resident VRAM** — the model stays in VRAM while the `api` container runs; stop the container to free it. The in-process design (preload + serve) was tracked in [#1](../../issues/1).
 - **SOMA77 skeleton only** — retargeting to other rigs (e.g. UE5 Mannequin, Mixamo) requires an additional step not covered here
 - **GPU required** — needs an NVIDIA GPU with ≥ 4 GB VRAM (≥ 6 GB recommended if sharing with Houdini); CPU-only inference is not supported by Kimodo

@@ -230,3 +230,10 @@ Restart Houdini — the `kimodo_motion` SOP appears in the Tab menu under **Kimo
 ### Option B — Manual install
 
 In Houdini: **Assets → Install Asset Library…** → select `hda/kimodo_motion.hda/`.
+
+### Updating the HDA
+
+Save your scene and close Houdini **before** updating the repo, then reopen the
+scene. Reloading the HDA while a scene is open can switch existing nodes to a
+different **Model** when the menu order has changed between versions; reopening a
+saved scene keeps each node's choice.

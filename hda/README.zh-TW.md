@@ -206,3 +206,8 @@ cp kimodo-houdini-bridge.json ~/houdiniXX.Y/packages/
 ### 方式 B — 手動安裝
 
 Houdini:**Assets → Install Asset Library…** → 選 `hda/kimodo_motion.hda/`。
+
+### 更新 HDA
+
+更新 repo **之前**請先存檔並關閉 Houdini,更新後再重新開啟場景。若版本之間的選單順序有變動,
+在場景開啟時重新載入 HDA,可能會讓既有節點的 **Model** 變成別的模型;重新開啟已存檔的場景則會保留各節點原本的選擇。

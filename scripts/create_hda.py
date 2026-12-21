@@ -166,6 +166,8 @@ try:
                          % (max_segment, "ARDY" if _ardy else "Kimodo"))
     if any(d < 1 / 30 for _, d in timeline):
         raise ValueError("Every prompt needs at least one frame (1/30 s).")
+    if not _ardy and int(timeline[0][1] * 30) < 5:
+        raise ValueError("A Kimodo model needs at least 5 frames (1/6 s) in the first prompt.")
     if total_duration > 30.0:
         raise ValueError("The total duration of all prompts is limited to 30 s (now %g s)." % total_duration)
 
@@ -214,6 +216,11 @@ try:
                 # over the new frames only.
                 T = max(2, sum(int(d * 30) for _, d in timeline))
                 frames = [keep + int(round(i * (T - 1) / (len(pts) - 1))) for i in range(len(pts))]
+            elif keep:
+                # A single point without `frame` places the start, which the kept
+                # frames already set.
+                raise ValueError("When continuing, give a single waypoint a `frame` attribute, "
+                                 "or add more points.")
             else:
                 frames = [0]
             # dedup by frame (keep first), sort by frame

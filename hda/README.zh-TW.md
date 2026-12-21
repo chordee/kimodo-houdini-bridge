@@ -51,7 +51,7 @@ input 2 = **Animated Pose**(輸出 0)。mesh 會跟著動畫變形,rest 時回�
 | ARDY Server URL | `http://localhost:8002` | ARDY 模型的伺服器(選用的 `ardy-api` 服務)網址。只有 **Model** 選 `ARDY-` 模型時才會用到。 |
 | Download Dir | `$HIP/kimodo_cache` | 從伺服器透過 HTTP 下載 NPZ 的本機資料夾。 |
 | Prompt | `a person walks forward` | 動作的自然語言描述。越具體(部位、方向、速度、風格)越好。 |
-| Duration (s) | `3.0` | 片段長度(秒):Kimodo 模型上限 10 秒(Kimodo 單一提示的上限),ARDY 上限 30 秒。在 30 秒的 ARDY 測試中,走路有時會中途停下,激烈的舞蹈也在約 10 秒後就平緩下來,所以單一提示在長片段中可能逐漸失去力道;見 [Kimodo vs ARDY](../docs/kimodo-vs-ardy.md#length)。30 fps 下 3 秒 = 90 幀。使用 **Additional Prompts** 時,這裡只代表第一個提示的長度。 |
+| Duration (s) | `3.0` | 片段長度(秒):Kimodo 模型上限 10 秒(Kimodo 單一提示的上限),ARDY 上限 30 秒。在 30 秒的 ARDY 測試中,走路有時會中途停下,激烈的舞蹈也在約 10 秒後就平緩下來,所以單一提示在長片段中可能逐漸失去力道;見 [Kimodo vs ARDY](../docs/kimodo-vs-ardy.md#length)。30 fps 下 3 秒 = 90 幀。Kimodo 模型至少需要 5 幀(1/6 秒)。使用 **Additional Prompts** 時,這裡只代表第一個提示的長度。 |
 | Additional Prompts | _(無)_ | 接在第一個提示之後依序播放的其他提示,各自有自己的長度。見[提示時間軸](#提示時間軸選用)。 |
 | Continue From NPZ | 關 | 保留 **NPZ Path** 片段的開頭,在它之後生成提示的內容。見[接續既有片段](#接續既有片段選用)。 |
 | Continue at Frame | `0` | 要保留到來源片段的哪一幀(Houdini 幀號)。`0` 代表保留整段,也就是在片段後面接著延長。 |
@@ -134,6 +134,7 @@ Kimodo 內部表示,未經 SOMA77 展開——同樣讀得進來,見下方說明
   **Additional Prompts**)的內容接在後面生成。`0` 代表保留整段。至少要保留 4 幀。
 - 結果是一個新的 NPZ,**NPZ Path** 會改指向它;來源檔案不會被修改。
 - 約束的幀號以結果計算。保留的幀不能加約束;沒有 `frame` 屬性的根路徑只會分布在新生成的幀上。
+  沒有 `frame` 屬性的單一路徑點代表起點,而起點已由保留的幀決定,所以節點會拒絕它:請加上 `frame` 屬性或多放幾個點。
 - **ARDY** 會把保留的幀當作動作歷史,新動作的前 10 幀會平滑地銜接到最後一個保留幀。測試中接縫的關節加速度是
   1.4 到 1.6 m/s²,低於各片段的中位數。
 - **Kimodo** 沒有歷史輸入。它會讓新的部分從最後 5 個保留幀開始,做法跟它接續時間軸各段提示相同。

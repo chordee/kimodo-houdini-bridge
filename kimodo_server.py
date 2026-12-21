@@ -145,6 +145,8 @@ def _infer_resident(req: "GenerateRequest", out_path: pathlib.Path) -> None:
 
 # Frames Kimodo's multi-prompt mode pins at the start of each new segment.
 KIMODO_TRANSITION_FRAMES = 5
+# Shortest first prompt Kimodo handles: its root-path smoothing fails on 3 frames.
+KIMODO_MIN_FIRST_FRAMES = 5
 
 
 def _kimodo_continue_constraints(req: "GenerateRequest", prefix: dict, model):
@@ -192,6 +194,8 @@ def _kimodo_continue_constraints(req: "GenerateRequest", prefix: dict, model):
         c2 = dict(c, frame_indices=[f - t0 for f in frames])
         if c.get("smooth_root_2d"):
             c2["smooth_root_2d"] = (np.array(c["smooth_root_2d"], dtype=np.float64)[pick] - r0).tolist()
+        if c.get("global_root_heading") is not None:
+            c2["global_root_heading"] = np.array(c["global_root_heading"])[pick].tolist()
         if t != "root2d":
             c2["global_joints_positions"] = moved_positions(np.array(c["global_joints_positions"])[pick])
             c2["global_joints_rots"] = np.array(c["global_joints_rots"])[pick].tolist()
@@ -516,7 +520,7 @@ class Segment(BaseModel):
 class GenerateRequest(BaseModel):
     prompt: str
     duration: float = 3.0
-    model: str = "soma-rp"
+    model: str = "soma-rp" if BACKEND == "kimodo" else "soma"   # each backend's short name
     num_samples: int = 1
     force: bool = False          # bypass the cache and re-run inference
     constraints: Optional[list] = None   # Kimodo constraint dicts (type/frame_indices/...)
@@ -613,6 +617,10 @@ async def generate(req: GenerateRequest) -> JobStatus:
         raise HTTPException(422, f"each prompt's duration must be in [1/30, {MAX_SEGMENT:g}] s for the {BACKEND} backend.")
     if sum(durations) > MAX_TOTAL:
         raise HTTPException(422, f"total duration must be at most {MAX_TOTAL:g} s.")
+    # Kimodo smooths the first prompt's root path on its own, which fails on 3 frames.
+    if BACKEND == "kimodo" and int(durations[0] * 30) < KIMODO_MIN_FIRST_FRAMES:
+        raise HTTPException(422, f"the first prompt needs at least {KIMODO_MIN_FIRST_FRAMES} frames "
+                                 f"({KIMODO_MIN_FIRST_FRAMES}/30 s) for the kimodo backend.")
     job_id = uuid.uuid4().hex
     _jobs[job_id] = {"status": "queued", "started_at": _time.monotonic(), "prompt": req.prompt}
     asyncio.create_task(_run_job(job_id, req))

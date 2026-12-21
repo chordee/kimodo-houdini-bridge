@@ -55,7 +55,7 @@ normal use:
 | ARDY Server URL | `http://localhost:8002` | URL of the server for the ARDY model (the optional `ardy-api` service). Used only when **Model** is an `ARDY-` model. |
 | Download Dir | `$HIP/kimodo_cache` | Local folder where finished NPZ files are downloaded from the server over HTTP. |
 | Prompt | `a person walks forward` | Natural language description of the motion. Be specific about body part, direction, speed and style. |
-| Duration (s) | `3.0` | Length of the clip in seconds: up to 10 s for Kimodo models (Kimodo's per-prompt limit), up to 30 s for ARDY. In 30 s ARDY tests, walking sometimes stopped part way and an energetic dance calmed down after about 10 s, so a single prompt can lose energy over a long clip; see [Kimodo vs ARDY](../docs/kimodo-vs-ardy.md#length). At 30 fps, 3 s = 90 frames. With **Additional Prompts**, this is the length of the first prompt only. |
+| Duration (s) | `3.0` | Length of the clip in seconds: up to 10 s for Kimodo models (Kimodo's per-prompt limit), up to 30 s for ARDY. In 30 s ARDY tests, walking sometimes stopped part way and an energetic dance calmed down after about 10 s, so a single prompt can lose energy over a long clip; see [Kimodo vs ARDY](../docs/kimodo-vs-ardy.md#length). At 30 fps, 3 s = 90 frames. A Kimodo model needs at least 5 frames (1/6 s). With **Additional Prompts**, this is the length of the first prompt only. |
 | Additional Prompts | _(none)_ | More prompts that play after the first one, each with its own duration. See [Prompt timeline](#prompt-timeline-optional). |
 | Continue From NPZ | off | Keep the start of the clip in **NPZ Path** and generate the prompts after it. See [Continuing a clip](#continuing-a-clip-optional). |
 | Continue at Frame | `0` | Last frame of the source clip to keep, as a Houdini frame number. `0` keeps the whole clip, so the prompts extend it. |
@@ -155,7 +155,9 @@ backend.
   keeps the whole clip. At least 4 frames must be kept.
 - The result is a new NPZ that **NPZ Path** switches to; the source file is not changed.
 - Constraint frames count over the result. The kept frames cannot be constrained, and
-  a root path without a `frame` attribute is spread over the new frames only.
+  a root path without a `frame` attribute is spread over the new frames only. A single
+  point without a `frame` attribute places the start, which the kept frames already
+  set, so the node refuses it: give it a `frame` attribute or add more points.
 - **ARDY** uses the kept frames as its motion history, and the first 10 new frames are
   eased onto the last kept frame. In tests the joint acceleration at the seam was 1.4
   to 1.6 m/s², below the median of each clip.

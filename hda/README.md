@@ -259,13 +259,16 @@ different **Model** when the menu order has changed between versions; reopening 
 saved scene keeps each node's choice.
 
 **Pose Keyframes** and the waypoint `frame` attribute now take Houdini frame numbers.
-Reopening an older scene does not convert them, but most values need no change: the node
-still samples the pose rig on the frame you list, and each pose or waypoint now lands on
-that frame instead of one frame later. Expect a regenerated clip to be one frame earlier
-than before.
+Reopening an older scene does not convert them. For each node, pick one:
 
-- **A value of `0`** is now rejected. Change it to `1`, and move the rig's frame-0 pose
-  to frame 1.
-- **To reproduce an older clip exactly**, add 1 to each value *and* shift the pose rig's
-  animation one frame later, so each listed frame still samples the same pose.
-- **JSON `frame_indices`** are unchanged; they are still Kimodo's 0-based indices.
+- **Change nothing** (only when no value is `0`). The node still samples the pose rig on
+  the frames you list, and each pose and waypoint now lands on its own frame, one frame
+  earlier than before. JSON constraints do not move, so if the node also has JSON
+  constraints, the poses and waypoints shift one frame relative to them.
+- **Shift everything** (required when any value is `0`, which is now rejected). Add 1 to
+  every Pose Keyframes value and every waypoint `frame` on the node, and shift the pose
+  rig's animation one frame later. The node then sends exactly what it sent before.
+
+Shift the whole node, not single values: changing only a `0` can collide with an existing
+`1`, and shifting only the pose keyframes or only the waypoints moves them relative to each
+other. JSON `frame_indices` stay as they are; they are still Kimodo's 0-based indices.

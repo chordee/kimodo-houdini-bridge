@@ -87,33 +87,9 @@ curl http://localhost:8001/health     # {"status":"ok","mock_mode":false}
 > **更改埠號：** API 預設 **8001**(Windows 上 8000 被 Docker Desktop 佔用)。
 > 若 8001 已被占用,啟動 api 時設 `KIMODO_PORT`,並把節點的 **API Server URL** 指到同一埠:
 > ```bash
-> KIMODO_PORT=8003 MOCK_MODE=0 docker compose -f docker-compose.bridge.yaml up api -d
-> # 然後在 HDA:API Server URL = http://localhost:8003
+> KIMODO_PORT=8002 MOCK_MODE=0 docker compose -f docker-compose.bridge.yaml up api -d
+> # 然後在 HDA:API Server URL = http://localhost:8002
 > ```
->
-> 避開 8002,那是選用 ARDY 伺服器的預設 port(`ARDY_PORT`)。
-
-## 5b. 選用:ARDY 後端
-
-[ARDY](https://github.com/nv-tlabs/ardy) 是另一個使用相同 SOMA 骨架的 NVIDIA 動作模型。節點的
-**Model** 選單會列出 `ARDY-SOMA-RP-30FPS-Horizon60`,這個模型的請求會送到另一個伺服器
-`ardy-api`(port **8002**)。ARDY 鎖定的 Python 套件版本和 Kimodo 不同,所以有自己的 image,
-以 `kimodo:1.0` 為基底建置。它共用同一個 `text-encoder` 服務,8B 的文字編碼器只會載入一次。
-
-在 kimodo 目錄:
-
-```bash
-git clone https://github.com/nv-tlabs/ardy.git ../ardy   # 或用 ARDY_DIR 指定其他路徑
-docker compose -f docker-compose.bridge.yaml --profile ardy build ardy-api
-docker compose -f docker-compose.bridge.yaml --profile ardy run --rm --no-deps \
-  -e HF_HUB_OFFLINE=0 ardy-api hf download nvidia/ARDY-SOMA-RP-30FPS-Horizon60
-docker compose -f docker-compose.bridge.yaml --profile ardy up ardy-api -d
-curl http://localhost:8002/health     # {"status":"ok","mock_mode":false,"backend":"ardy"}
-```
-
-`ardy-api` 只有加上 `--profile ardy` 才會啟動,沒用到時不佔任何資源。在 RTX 2060(6 GB)上,
-Kimodo 與 ARDY 兩個模型同時常駐共用了 2.2 GB VRAM。每個 api 容器另外約用 1.6 GB 記憶體,
-文字編碼器則約 14 GB。
 
 ## 6. Houdini Python 套件
 

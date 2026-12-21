@@ -144,9 +144,7 @@ import base64, json, os, threading, time, requests, hou
 import numpy as np
 
 node         = kwargs["node"]
-# ARDY models run on their own server (separate Python dependencies).
-_ardy        = node.parm("model").evalAsString().startswith("ARDY-")
-url          = node.parm("ardy_server_url" if _ardy else "server_url").eval().rstrip("/")
+url          = node.parm("server_url").eval().rstrip("/")
 download_dir = node.parm("download_dir").eval()
 
 try:
@@ -157,17 +155,14 @@ try:
         timeline.append((node.parm("seg_prompt%d" % i).eval(), node.parm("seg_duration%d" % i).eval()))
     total_duration = sum(d for _, d in timeline)
 
-    # Kimodo generates at most 10 s per prompt. ARDY generates in 2 s chunks over a
-    # sliding 8 s history, so one prompt can run longer. The whole clip is capped at
-    # 30 s, the longest tested.
-    max_segment = 30.0 if _ardy else 10.0
-    if any(d > max_segment for _, d in timeline):
-        raise ValueError("Each prompt's duration is limited to %g s for %s models."
-                         % (max_segment, "ARDY" if _ardy else "Kimodo"))
+    # Kimodo generates at most 10 s per prompt. The whole timeline is capped at 30 s,
+    # the longest tested.
+    if any(d > 10.0 for _, d in timeline):
+        raise ValueError("Each prompt's duration is limited to 10 s.")
     if any(d < 1 / 30 for _, d in timeline):
         raise ValueError("Every prompt needs at least one frame (1/30 s).")
-    if not _ardy and int(timeline[0][1] * 30) < 5:
-        raise ValueError("A Kimodo model needs at least 5 frames (1/6 s) in the first prompt.")
+    if int(timeline[0][1] * 30) < 5:
+        raise ValueError("The first prompt needs at least 5 frames (1/6 s).")
     if total_duration > 30.0:
         raise ValueError("The total duration of all prompts is limited to 30 s (now %g s)." % total_duration)
 
@@ -314,7 +309,6 @@ except Exception as e:
 else:
     job_id = resp.json()["job_id"]
     node.parm("job_id").set(job_id)
-    node.parm("job_server").set(url)
     node.parm("status").set(f"Queued ({job_id[:8]}...)")
 
     def _poll():
@@ -396,8 +390,7 @@ _CANCEL_CB = r"""
 import requests, hou
 
 node   = kwargs["node"]
-# The server that took the job; scenes saved before job_server existed fall back.
-url    = (node.parm("job_server").eval() or node.parm("server_url").eval()).rstrip("/")
+url    = node.parm("server_url").eval().rstrip("/")
 job_id = node.parm("job_id").eval()
 if not job_id:
     hou.ui.displayMessage("No active job to cancel.", title="Kimodo")
@@ -581,12 +574,6 @@ def build_hda(node_name, description, hda_path, generate_cb, skin_sections=None)
     ptg.append(hou.StringParmTemplate(
         "server_url", "API Server URL", 1,
         default_value=("http://localhost:8001",),
-        help="Server for the Kimodo models.",
-    ))
-    ptg.append(hou.StringParmTemplate(
-        "ardy_server_url", "ARDY Server URL", 1,
-        default_value=("http://localhost:8002",),
-        help="Server for the ARDY models (the optional ardy-api service).",
     ))
     ptg.append(hou.StringParmTemplate(
         "download_dir", "Download Dir", 1,
@@ -600,15 +587,15 @@ def build_hda(node_name, description, hda_path, generate_cb, skin_sections=None)
     ))
     ptg.append(hou.FloatParmTemplate(
         "duration", "Duration (s)", 1,
-        default_value=(3.0,), min=0.5, max=30.0, max_is_strict=True,
-        help="Up to 10 s for Kimodo models, up to 30 s for ARDY.",
+        default_value=(3.0,), min=0.5, max=10.0, max_is_strict=True,
+        help="Kimodo generates at most 10 s per prompt.",
     ))
     extra_prompts = hou.FolderParmTemplate(
         "extra_prompts", "Additional Prompts",
         parm_templates=(
             hou.StringParmTemplate("seg_prompt#", "Prompt", 1, default_value=("",)),
             hou.FloatParmTemplate("seg_duration#", "Duration (s)", 1, default_value=(3.0,),
-                                  min=0.5, max=30.0, max_is_strict=True),
+                                  min=0.5, max=10.0, max_is_strict=True),
         ),
         folder_type=hou.folderType.MultiparmBlock,
     )
@@ -630,8 +617,7 @@ def build_hda(node_name, description, hda_path, generate_cb, skin_sections=None)
     ))
     ptg.append(hou.MenuParmTemplate(
         "model", "Model",
-        ("Kimodo-SOMA-RP-v1.2", "Kimodo-SOMA-RP-v1.1", "Kimodo-SOMA-SEED-v1.1", "Kimodo-SOMA-RP-v1",
-         "ARDY-SOMA-RP-30FPS-Horizon60"),
+        ("Kimodo-SOMA-RP-v1.2", "Kimodo-SOMA-RP-v1.1", "Kimodo-SOMA-SEED-v1.1", "Kimodo-SOMA-RP-v1"),
         default_value=0,
     ))
     ptg.append(hou.ToggleParmTemplate(
@@ -700,11 +686,6 @@ def build_hda(node_name, description, hda_path, generate_cb, skin_sections=None)
     ))
     ptg.append(hou.StringParmTemplate(
         "job_id", "Job ID", 1,
-        default_value=("",),
-        is_hidden=True,
-    ))
-    ptg.append(hou.StringParmTemplate(
-        "job_server", "Job Server", 1,
         default_value=("",),
         is_hidden=True,
     ))

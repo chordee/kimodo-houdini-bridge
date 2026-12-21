@@ -47,15 +47,14 @@ input 2 = **Animated Pose**(輸出 0)。mesh 會跟著動畫變形,rest 時回�
 
 | 參數 | 預設 | 說明 |
 |------|------|------|
-| API Server URL | `http://localhost:8001` | Kimodo 模型的伺服器(`api` 服務)網址。伺服器在別台就指過去。 |
-| ARDY Server URL | `http://localhost:8002` | ARDY 模型的伺服器(選用的 `ardy-api` 服務)網址。只有 **Model** 選 `ARDY-` 模型時才會用到。 |
+| API Server URL | `http://localhost:8001` | 執行中的 `kimodo_server` 網址。伺服器在別台就指過去。 |
 | Download Dir | `$HIP/kimodo_cache` | 從伺服器透過 HTTP 下載 NPZ 的本機資料夾。 |
 | Prompt | `a person walks forward` | 動作的自然語言描述。越具體(部位、方向、速度、風格)越好。 |
-| Duration (s) | `3.0` | 片段長度(秒):Kimodo 模型上限 10 秒(Kimodo 單一提示的上限),ARDY 上限 30 秒。在 30 秒的 ARDY 測試中,走路有時會中途停下,激烈的舞蹈也在約 10 秒後就平緩下來,所以單一提示在長片段中可能逐漸失去力道;見 [Kimodo vs ARDY](../docs/kimodo-vs-ardy.md#length)。30 fps 下 3 秒 = 90 幀。Kimodo 模型至少需要 5 幀(1/6 秒)。使用 **Additional Prompts** 時,這裡只代表第一個提示的長度。 |
+| Duration (s) | `3.0` | 片段長度(秒),上限 10 秒(Kimodo 單一提示的上限),至少 5 幀(1/6 秒)。30 fps 下 3 秒 = 90 幀。使用 **Additional Prompts** 時,這裡只代表第一個提示的長度。 |
 | Additional Prompts | _(無)_ | 接在第一個提示之後依序播放的其他提示,各自有自己的長度。見[提示時間軸](#提示時間軸選用)。 |
 | Continue From NPZ | 關 | 保留 **NPZ Path** 片段的開頭,在它之後生成提示的內容。見[接續既有片段](#接續既有片段選用)。 |
 | Continue at Frame | `0` | 要保留到來源片段的哪一幀(Houdini 幀號)。`0` 代表保留整段,也就是在片段後面接著延長。 |
-| Model | `Kimodo-SOMA-RP-v1.2` | Kimodo 模型變體,以訓練資料命名:`RP` = Bones Rigplay 1(700 小時動捕,建議使用);`SEED` = BONES-SEED(288 小時公開子集,主要用於 benchmark 比較)。`ARDY-SOMA-RP-30FPS-Horizon60` 是 NVIDIA 的 ARDY 模型,使用相同骨架,跑在 ARDY 伺服器上(見[安裝指南](../docs/setup.zh-TW.md#5b-選用ardy-後端)),約束用法相同。 |
+| Model | `Kimodo-SOMA-RP-v1.2` | Kimodo 模型變體,以訓練資料命名:`RP` = Bones Rigplay 1(700 小時動捕,建議使用);`SEED` = BONES-SEED(288 小時公開子集,主要用於 benchmark 比較)。 |
 | Force Regenerate | 關閉 | 繞過伺服器快取,即使有相同片段也強制重算。 |
 | Constraints File | _(空)_ | 選用的 [Kimodo constraints](https://research.nvidia.com/labs/sil/projects/kimodo/docs/key_concepts/constraints.html) JSON 檔(`*.json`)。見 [Constraints](#constraints選用)。 |
 | Constraints JSON | _(空)_ | 選用的內嵌 constraints JSON;非空時優先於 Constraints File。 |
@@ -118,28 +117,24 @@ Kimodo 內部表示,未經 SOMA77 展開——同樣讀得進來,見下方說明
 播放這些提示,例如先「a person walks forward」4 秒,再「a person jumps in place」3 秒,最後
 「a person sits down on the floor」4 秒。
 
-- 片段長度是各段長度相加,上限 30 秒。Kimodo 的單一提示最多 10 秒;ARDY 的單一提示可以用滿 30 秒。
+- 片段長度是各段長度相加,上限 30 秒。每個提示最多 10 秒。
 - 約束的幀號以整條時間軸計算,所以第一段長 4 秒時,Houdini 第 120 幀的路徑點就是第一段的最後一幀。
 - Kimodo 會一段接一段生成,段與段之間以 5 幀過場銜接,所以每個新提示的開頭會有短暫的過場。
-- ARDY 每次生成 2 秒的窗口,每個窗口使用「窗口中間那一幀所在段落」的提示,所以提示切換會對齊到最近的 2 秒。
-  ARDY 切換也需要時間:在上面的走路、跳、坐下例子中,ARDY 跑 3 次只跳了 1 次,而 Kimodo 有跳,
-  ARDY 單獨使用同一個提示時也會跳。請給 ARDY 的提示比 Kimodo 更長的時間。
 
 ### 接續既有片段(選用)
 
 打開 **Continue From NPZ**,就會以 **NPZ Path** 的片段為基礎,而不是從頭生成。例如延長一段滿意的片段,
-或保留前 3 秒、重新生成後面的部分。兩個後端都能接續本節點產生的任何 SOMA77 片段,不論它來自哪個後端。
+或保留前 3 秒、重新生成後面的部分。
 
 - 來源的第 1 幀到 **Continue at Frame** 會原封不動保留,提示(**Prompt**、**Duration** 與
-  **Additional Prompts**)的內容接在後面生成。`0` 代表保留整段。至少要保留 4 幀。
+  **Additional Prompts**)的內容接在後面生成。`0` 代表保留整段。
 - 結果是一個新的 NPZ,**NPZ Path** 會改指向它;來源檔案不會被修改。
 - 約束的幀號以結果計算。保留的幀不能加約束;沒有 `frame` 屬性的根路徑只會分布在新生成的幀上。
   沒有 `frame` 屬性的單一路徑點代表起點,而起點已由保留的幀決定,所以節點會拒絕它:請加上 `frame` 屬性或多放幾個點。
-- **ARDY** 會把保留的幀當作動作歷史,新動作的前 10 幀會平滑地銜接到最後一個保留幀。測試中接縫的關節加速度是
-  1.4 到 1.6 m/s²,低於各片段的中位數。
-- **Kimodo** 沒有歷史輸入。它會讓新的部分從最後 5 個保留幀開始,做法跟它接續時間軸各段提示相同。
-  測試中接縫的關節加速度在兩段片段分別是 2.4 和 5.5 m/s²。用 Kimodo 接續時,約束只能是本節點產生的類型
-  (根路徑、Pose Keyframes,以及 JSON 的 `fullbody-global` 和 `ee-global`),而且第一個提示可以比 10 秒多 5 幀。
+- Kimodo 沒有歷史輸入,所以新的部分會從最後 5 個保留幀開始,做法跟 Kimodo 接續時間軸各段提示相同。
+  測試中接縫的關節加速度在兩段片段分別是 2.4 和 5.5 m/s²。
+- 約束只能是本節點產生的類型(根路徑、Pose Keyframes,以及 JSON 的 `fullbody-global` 和 `ee-global`),
+  而且第一個提示可以比 10 秒多 5 幀。
 
 ### Constraints（選用）
 
@@ -220,7 +215,6 @@ MOCK_MODE=0 docker compose -f docker-compose.bridge.yaml up api -d
 
 模型在啟動時從本機 HuggingFace 快取離線載入,所以權重要先快取
 (`hf download nvidia/Kimodo-SOMA-RP-v1.2`)。之後模型常駐 VRAM,直到停掉 api 容器。
-ARDY 模型另外需要選用的 `ardy-api` 伺服器,見[安裝指南](../docs/setup.zh-TW.md#5b-選用ardy-後端)。
 
 ---
 

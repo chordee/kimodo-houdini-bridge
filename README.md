@@ -17,7 +17,7 @@ A personal research and development project that bridges [NVIDIA Kimodo](https:/
 The bridge provides:
 
 - **`docker-compose.bridge.yaml`** — deploys Kimodo with a FastAPI inference server. The model is preloaded once at startup and inference runs in-process (no per-request reload). The server can run on your workstation or a separate GPU box; the model stays resident in VRAM while it runs.
-- **`kimodo_server.py`** — a FastAPI wrapper exposing `/generate`, `/health` and a per-job NPZ download endpoint. Supports a mock mode for development without a GPU. With `BACKEND=ardy` the same server runs NVIDIA's [ARDY](https://github.com/nv-tlabs/ardy) model instead; the optional `ardy-api` service in the compose file does this.
+- **`kimodo_server.py`** — a FastAPI wrapper exposing `/generate`, `/health` and a per-job NPZ download endpoint. Supports a mock mode for development without a GPU.
 - **`kimodo_motion` HDA** — a Houdini SOP node that sends a prompt to the server, downloads the resulting NPZ over HTTP, and rebuilds the SOMA77 motion as KineFX-compatible geometry. Four outputs:
   - **Animated Pose** — per-frame skeleton (`name`, `path`, `parent_id`, `transform`, `localtransform`)
   - **Capture Pose** — A-pose rest skeleton the body mesh is bound to (feet on floor)
@@ -73,7 +73,7 @@ Diffusion runs on GPU (~3–4 GB VRAM resident); text encoding is offloaded to C
 - [Setup Guide](docs/setup.md) ([繁體中文](docs/setup.zh-TW.md)) — step-by-step environment setup, Docker deployment, and HDA installation
 - [HDA Documentation](hda/README.md) — node parameters, output attributes, NPZ format explanation
 - [HDA Documentation (繁體中文)](hda/README.zh-TW.md)
-- [Kimodo vs ARDY](docs/kimodo-vs-ardy.md) — how the two motion backends differ, with test results
+- [ARDY evaluation](docs/ardy-evaluation.md) — why the bridge runs Kimodo only, with test results
 
 ---
 

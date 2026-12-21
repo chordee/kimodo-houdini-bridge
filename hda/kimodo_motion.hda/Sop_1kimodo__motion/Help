@@ -29,12 +29,8 @@ remote GPU box — set __API Server URL__ accordingly.
 == Parameters ==
 
 API Server URL:
-    URL of the server for the Kimodo models. Default: `http://localhost:8001`.
+    URL of the running `kimodo_server`. Default: `http://localhost:8001`.
     Point this at the GPU host if the server runs elsewhere.
-
-ARDY Server URL:
-    URL of the server for the ARDY model (the optional `ardy-api` service).
-    Default: `http://localhost:8002`. Used only when __Model__ is an `ARDY-` model.
 
 Download Dir:
     Local folder where finished NPZ files are downloaded from the server over
@@ -45,17 +41,14 @@ Prompt:
     Examples: "a person walks forward", "someone waves their hand".
 
 Duration (s):
-    Length of the generated motion in seconds. Kimodo models generate at most
-    10 s per prompt; ARDY generates longer clips, up to 30 s. A single prompt
-    can lose energy over a long ARDY clip. At 30 fps, 3 s = 90 frames. With
-    __Additional Prompts__, this is the length of the first prompt only.
+    Length of the generated motion in seconds, up to 10 s (Kimodo's per-prompt
+    limit). At 30 fps, 3 s = 90 frames. With __Additional Prompts__, this is the
+    length of the first prompt only.
 
 Additional Prompts:
     More prompts that play after the first one, in order, each with its own
-    duration. The clip length is the sum, up to 30 s; a Kimodo prompt can be at
-    most 10 s. Constraint frames count over the whole timeline. ARDY switches
-    prompts on 2 s boundaries and needs time to switch, so give ARDY prompts
-    more time than Kimodo prompts.
+    duration of up to 10 s. The clip length is the sum, up to 30 s. Constraint
+    frames count over the whole timeline.
 
 Continue From NPZ / Continue at Frame:
     Build on the clip in __NPZ Path__ instead of starting from scratch. Frames
@@ -66,8 +59,7 @@ Continue From NPZ / Continue at Frame:
     constrained.
 
 Model:
-    Model to generate with. Default: Kimodo-SOMA-RP-v1.2. The ARDY model
-    (`ARDY-SOMA-RP-30FPS-Horizon60`) runs on __ARDY Server URL__.
+    Kimodo model variant. Default: Kimodo-SOMA-RP-v1.2.
 
 Force Regenerate:
     Bypass the server cache and re-run inference even if a matching clip exists.

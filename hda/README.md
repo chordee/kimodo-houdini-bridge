@@ -51,15 +51,14 @@ normal use:
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| API Server URL | `http://localhost:8001` | URL of the server for the Kimodo models (the `api` service). Point at the GPU host if the server runs elsewhere. |
-| ARDY Server URL | `http://localhost:8002` | URL of the server for the ARDY model (the optional `ardy-api` service). Used only when **Model** is an `ARDY-` model. |
+| API Server URL | `http://localhost:8001` | URL of the running `kimodo_server`. Point at the GPU host if the server runs elsewhere. |
 | Download Dir | `$HIP/kimodo_cache` | Local folder where finished NPZ files are downloaded from the server over HTTP. |
 | Prompt | `a person walks forward` | Natural language description of the motion. Be specific about body part, direction, speed and style. |
-| Duration (s) | `3.0` | Length of the clip in seconds: up to 10 s for Kimodo models (Kimodo's per-prompt limit), up to 30 s for ARDY. In 30 s ARDY tests, walking sometimes stopped part way and an energetic dance calmed down after about 10 s, so a single prompt can lose energy over a long clip; see [Kimodo vs ARDY](../docs/kimodo-vs-ardy.md#length). At 30 fps, 3 s = 90 frames. A Kimodo model needs at least 5 frames (1/6 s). With **Additional Prompts**, this is the length of the first prompt only. |
+| Duration (s) | `3.0` | Length of the clip in seconds, up to 10 s (Kimodo's per-prompt limit) and at least 5 frames (1/6 s). At 30 fps, 3 s = 90 frames. With **Additional Prompts**, this is the length of the first prompt only. |
 | Additional Prompts | _(none)_ | More prompts that play after the first one, each with its own duration. See [Prompt timeline](#prompt-timeline-optional). |
 | Continue From NPZ | off | Keep the start of the clip in **NPZ Path** and generate the prompts after it. See [Continuing a clip](#continuing-a-clip-optional). |
 | Continue at Frame | `0` | Last frame of the source clip to keep, as a Houdini frame number. `0` keeps the whole clip, so the prompts extend it. |
-| Model | `Kimodo-SOMA-RP-v1.2` | Kimodo model variant, named by training data: `RP` = Bones Rigplay 1 (700 h mocap, recommended); `SEED` = BONES-SEED (288 h public subset, mainly for benchmark comparison). `ARDY-SOMA-RP-30FPS-Horizon60` is NVIDIA's ARDY model on the same skeleton; it runs on the ARDY server (see [Setup Guide](../docs/setup.md#5b-optional-the-ardy-backend)) and takes the same constraints. |
+| Model | `Kimodo-SOMA-RP-v1.2` | Kimodo model variant, named by training data: `RP` = Bones Rigplay 1 (700 h mocap, recommended); `SEED` = BONES-SEED (288 h public subset, mainly for benchmark comparison). |
 | Force Regenerate | `off` | Bypass the server cache and re-run inference even if a matching clip exists. |
 | Constraints File | _(empty)_ | Optional [Kimodo constraints](https://research.nvidia.com/labs/sil/projects/kimodo/docs/key_concepts/constraints.html) JSON file (`*.json`). See [Constraints](#constraints-optional). |
 | Constraints JSON | _(empty)_ | Optional inline constraints JSON; takes precedence over Constraints File. |
@@ -131,41 +130,33 @@ adds a segment after it, so the clip plays the prompts in order, for example "a 
 walks forward" for 4 s, then "a person jumps in place" for 3 s, then "a person sits down
 on the floor" for 4 s.
 
-- The clip length is the sum of the durations, up to 30 s. A Kimodo prompt can be at
-  most 10 s long; an ARDY prompt can take the whole 30 s.
+- The clip length is the sum of the durations, up to 30 s. Each prompt can be at most
+  10 s long.
 - Constraint frames count over the whole timeline, so a waypoint at Houdini frame 120
   is the last frame of a 4 s first prompt.
 - Kimodo generates the segments one after another and blends 5 frames between them, so
   each new prompt starts with a short transition.
-- ARDY generates 2 s windows and gives each window the prompt that holds the window's
-  middle frame, so prompt changes snap to the nearest 2 s. ARDY also needs time to switch:
-  in the walk, jump, sit example above, ARDY jumped in only 1 of 3 runs, while Kimodo
-  jumped and ARDY jumped when given the same prompt alone. Give ARDY prompts more time
-  than Kimodo prompts.
 
 ### Continuing a clip (optional)
 
 Turn on **Continue From NPZ** to build on the clip in **NPZ Path** instead of starting
 from scratch, for example to extend a clip you like, or to keep its first 3 s and redo
-the rest. Both backends can continue any SOMA77 clip this node made, from either
-backend.
+the rest.
 
 - Frames 1 to **Continue at Frame** of the source are kept unchanged, and the prompts
   (**Prompt**, **Duration** and **Additional Prompts**) are generated after them. `0`
-  keeps the whole clip. At least 4 frames must be kept.
+  keeps the whole clip.
 - The result is a new NPZ that **NPZ Path** switches to; the source file is not changed.
 - Constraint frames count over the result. The kept frames cannot be constrained, and
   a root path without a `frame` attribute is spread over the new frames only. A single
   point without a `frame` attribute places the start, which the kept frames already
   set, so the node refuses it: give it a `frame` attribute or add more points.
-- **ARDY** uses the kept frames as its motion history, and the first 10 new frames are
-  eased onto the last kept frame. In tests the joint acceleration at the seam was 1.4
-  to 1.6 m/s², below the median of each clip.
-- **Kimodo** has no history input. It starts the new part on the last 5 kept frames,
-  the way it joins the prompts of a timeline. In tests the joint acceleration at the
-  seam was 2.4 and 5.5 m/s² in two clips. With Kimodo, the constraints can only be the
-  ones this node builds (root path, Pose Keyframes and the `fullbody-global` and
-  `ee-global` JSON types), and the first prompt can run 5 frames past 10 s.
+- Kimodo has no history input, so the new part starts on the last 5 kept frames, the
+  way Kimodo joins the prompts of a timeline. In tests the joint acceleration at the
+  seam was 2.4 and 5.5 m/s² in two clips.
+- The constraints can only be the ones this node builds (root path, Pose Keyframes and
+  the `fullbody-global` and `ee-global` JSON types), and the first prompt can run 5
+  frames past 10 s.
 
 ### Constraints (optional)
 
@@ -258,9 +249,7 @@ MOCK_MODE=0 docker compose -f docker-compose.bridge.yaml up api -d
 
 The model is preloaded from the local HuggingFace cache (offline), so the weights must
 be cached first (`hf download nvidia/Kimodo-SOMA-RP-v1.2`). It then stays
-resident in VRAM while the api container runs — stop it to free VRAM. The ARDY model
-needs the optional `ardy-api` server as well; see the
-[Setup Guide](../docs/setup.md#5b-optional-the-ardy-backend).
+resident in VRAM while the api container runs — stop it to free VRAM.
 
 ---
 

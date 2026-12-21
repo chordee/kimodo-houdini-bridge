@@ -144,7 +144,9 @@ import json, threading, time, requests, hou
 import numpy as np
 
 node         = kwargs["node"]
-url          = node.parm("server_url").eval().rstrip("/")
+# ARDY models run on their own server (separate Python dependencies).
+_ardy        = node.parm("model").evalAsString().startswith("ARDY-")
+url          = node.parm("ardy_server_url" if _ardy else "server_url").eval().rstrip("/")
 download_dir = node.parm("download_dir").eval()
 
 try:
@@ -264,6 +266,7 @@ except Exception as e:
 else:
     job_id = resp.json()["job_id"]
     node.parm("job_id").set(job_id)
+    node.parm("job_server").set(url)
     node.parm("status").set(f"Queued ({job_id[:8]}...)")
 
     def _poll():
@@ -345,7 +348,8 @@ _CANCEL_CB = r"""
 import requests, hou
 
 node   = kwargs["node"]
-url    = node.parm("server_url").eval().rstrip("/")
+# The server that took the job; scenes saved before job_server existed fall back.
+url    = (node.parm("job_server").eval() or node.parm("server_url").eval()).rstrip("/")
 job_id = node.parm("job_id").eval()
 if not job_id:
     hou.ui.displayMessage("No active job to cancel.", title="Kimodo")
@@ -529,6 +533,12 @@ def build_hda(node_name, description, hda_path, generate_cb, skin_sections=None)
     ptg.append(hou.StringParmTemplate(
         "server_url", "API Server URL", 1,
         default_value=("http://localhost:8001",),
+        help="Server for the Kimodo models.",
+    ))
+    ptg.append(hou.StringParmTemplate(
+        "ardy_server_url", "ARDY Server URL", 1,
+        default_value=("http://localhost:8002",),
+        help="Server for the ARDY models (the optional ardy-api service).",
     ))
     ptg.append(hou.StringParmTemplate(
         "download_dir", "Download Dir", 1,
@@ -547,7 +557,8 @@ def build_hda(node_name, description, hda_path, generate_cb, skin_sections=None)
     ))
     ptg.append(hou.MenuParmTemplate(
         "model", "Model",
-        ("Kimodo-SOMA-RP-v1.2", "Kimodo-SOMA-RP-v1.1", "Kimodo-SOMA-SEED-v1.1", "Kimodo-SOMA-RP-v1"),
+        ("Kimodo-SOMA-RP-v1.2", "Kimodo-SOMA-RP-v1.1", "Kimodo-SOMA-SEED-v1.1", "Kimodo-SOMA-RP-v1",
+         "ARDY-SOMA-RP-30FPS-Horizon60"),
         default_value=0,
     ))
     ptg.append(hou.ToggleParmTemplate(
@@ -616,6 +627,11 @@ def build_hda(node_name, description, hda_path, generate_cb, skin_sections=None)
     ))
     ptg.append(hou.StringParmTemplate(
         "job_id", "Job ID", 1,
+        default_value=("",),
+        is_hidden=True,
+    ))
+    ptg.append(hou.StringParmTemplate(
+        "job_server", "Job Server", 1,
         default_value=("",),
         is_hidden=True,
     ))

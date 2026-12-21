@@ -51,11 +51,12 @@ normal use:
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| API Server URL | `http://localhost:8001` | URL of the running `kimodo_server`. Point at the GPU host if the server runs elsewhere. |
+| API Server URL | `http://localhost:8001` | URL of the server for the Kimodo models (the `api` service). Point at the GPU host if the server runs elsewhere. |
+| ARDY Server URL | `http://localhost:8002` | URL of the server for the ARDY model (the optional `ardy-api` service). Used only when **Model** is an `ARDY-` model. |
 | Download Dir | `$HIP/kimodo_cache` | Local folder where finished NPZ files are downloaded from the server over HTTP. |
 | Prompt | `a person walks forward` | Natural language description of the motion. Be specific about body part, direction, speed and style. |
 | Duration (s) | `3.0` | Length of the clip in seconds, up to 10 s (Kimodo's per-prompt limit). At 30 fps, 3 s = 90 frames. |
-| Model | `Kimodo-SOMA-RP-v1.2` | Kimodo model variant, named by training data: `RP` = Bones Rigplay 1 (700 h mocap, recommended); `SEED` = BONES-SEED (288 h public subset, mainly for benchmark comparison). |
+| Model | `Kimodo-SOMA-RP-v1.2` | Kimodo model variant, named by training data: `RP` = Bones Rigplay 1 (700 h mocap, recommended); `SEED` = BONES-SEED (288 h public subset, mainly for benchmark comparison). `ARDY-SOMA-RP-30FPS-Horizon60` is NVIDIA's ARDY model on the same skeleton; it runs on the ARDY server (see [Setup Guide](../docs/setup.md#5b-optional-the-ardy-backend)) and takes the same constraints. |
 | Force Regenerate | `off` | Bypass the server cache and re-run inference even if a matching clip exists. |
 | Constraints File | _(empty)_ | Optional [Kimodo constraints](https://research.nvidia.com/labs/sil/projects/kimodo/docs/key_concepts/constraints.html) JSON file (`*.json`). See [Constraints](#constraints-optional). |
 | Constraints JSON | _(empty)_ | Optional inline constraints JSON; takes precedence over Constraints File. |
@@ -210,7 +211,9 @@ MOCK_MODE=0 docker compose -f docker-compose.bridge.yaml up api -d
 
 The model is preloaded from the local HuggingFace cache (offline), so the weights must
 be cached first (`hf download nvidia/Kimodo-SOMA-RP-v1.2`). It then stays
-resident in VRAM while the api container runs — stop it to free VRAM.
+resident in VRAM while the api container runs — stop it to free VRAM. The ARDY model
+needs the optional `ardy-api` server as well; see the
+[Setup Guide](../docs/setup.md#5b-optional-the-ardy-backend).
 
 ---
 

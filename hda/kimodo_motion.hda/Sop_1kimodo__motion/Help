@@ -29,8 +29,12 @@ remote GPU box — set __API Server URL__ accordingly.
 == Parameters ==
 
 API Server URL:
-    URL of the running `kimodo_server`. Default: `http://localhost:8001`.
+    URL of the server for the Kimodo models. Default: `http://localhost:8001`.
     Point this at the GPU host if the server runs elsewhere.
+
+ARDY Server URL:
+    URL of the server for the ARDY model (the optional `ardy-api` service).
+    Default: `http://localhost:8002`. Used only when __Model__ is an `ARDY-` model.
 
 Download Dir:
     Local folder where finished NPZ files are downloaded from the server over
@@ -45,7 +49,8 @@ Duration (s):
     limit). At 30 fps, 3 s = 90 frames.
 
 Model:
-    Kimodo model variant. Default: Kimodo-SOMA-RP-v1.2.
+    Model to generate with. Default: Kimodo-SOMA-RP-v1.2. The ARDY model
+    (`ARDY-SOMA-RP-30FPS-Horizon60`) runs on __ARDY Server URL__.
 
 Force Regenerate:
     Bypass the server cache and re-run inference even if a matching clip exists.

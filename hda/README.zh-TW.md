@@ -47,11 +47,12 @@ input 2 = **Animated Pose**(輸出 0)。mesh 會跟著動畫變形,rest 時回�
 
 | 參數 | 預設 | 說明 |
 |------|------|------|
-| API Server URL | `http://localhost:8001` | 執行中的 `kimodo_server` 網址。伺服器在別台就指過去。 |
+| API Server URL | `http://localhost:8001` | Kimodo 模型的伺服器(`api` 服務)網址。伺服器在別台就指過去。 |
+| ARDY Server URL | `http://localhost:8002` | ARDY 模型的伺服器(選用的 `ardy-api` 服務)網址。只有 **Model** 選 `ARDY-` 模型時才會用到。 |
 | Download Dir | `$HIP/kimodo_cache` | 從伺服器透過 HTTP 下載 NPZ 的本機資料夾。 |
 | Prompt | `a person walks forward` | 動作的自然語言描述。越具體(部位、方向、速度、風格)越好。 |
 | Duration (s) | `3.0` | 片段長度(秒),上限 10 秒(Kimodo 單一提示的上限)。30 fps 下 3 秒 = 90 幀。 |
-| Model | `Kimodo-SOMA-RP-v1.2` | Kimodo 模型變體,以訓練資料命名:`RP` = Bones Rigplay 1(700 小時動捕,建議使用);`SEED` = BONES-SEED(288 小時公開子集,主要用於 benchmark 比較)。 |
+| Model | `Kimodo-SOMA-RP-v1.2` | Kimodo 模型變體,以訓練資料命名:`RP` = Bones Rigplay 1(700 小時動捕,建議使用);`SEED` = BONES-SEED(288 小時公開子集,主要用於 benchmark 比較)。`ARDY-SOMA-RP-30FPS-Horizon60` 是 NVIDIA 的 ARDY 模型,使用相同骨架,跑在 ARDY 伺服器上(見[安裝指南](../docs/setup.zh-TW.md#5b-選用ardy-後端)),約束用法相同。 |
 | Force Regenerate | 關閉 | 繞過伺服器快取,即使有相同片段也強制重算。 |
 | Constraints File | _(空)_ | 選用的 [Kimodo constraints](https://research.nvidia.com/labs/sil/projects/kimodo/docs/key_concepts/constraints.html) JSON 檔(`*.json`)。見 [Constraints](#constraints選用)。 |
 | Constraints JSON | _(空)_ | 選用的內嵌 constraints JSON;非空時優先於 Constraints File。 |
@@ -186,6 +187,7 @@ MOCK_MODE=0 docker compose -f docker-compose.bridge.yaml up api -d
 
 模型在啟動時從本機 HuggingFace 快取離線載入,所以權重要先快取
 (`hf download nvidia/Kimodo-SOMA-RP-v1.2`)。之後模型常駐 VRAM,直到停掉 api 容器。
+ARDY 模型另外需要選用的 `ardy-api` 伺服器,見[安裝指南](../docs/setup.zh-TW.md#5b-選用ardy-後端)。
 
 ---
 

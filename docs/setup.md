@@ -97,9 +97,34 @@ curl http://localhost:8001/health     # {"status":"ok","mock_mode":false}
 > Desktop on Windows). If 8001 is already in use, set `KIMODO_PORT` when starting the
 > api and point the node's **API Server URL** at the same port:
 > ```bash
-> KIMODO_PORT=8002 MOCK_MODE=0 docker compose -f docker-compose.bridge.yaml up api -d
-> # then in the HDA: API Server URL = http://localhost:8002
+> KIMODO_PORT=8003 MOCK_MODE=0 docker compose -f docker-compose.bridge.yaml up api -d
+> # then in the HDA: API Server URL = http://localhost:8003
 > ```
+>
+> Avoid 8002, the default port of the optional ARDY server (`ARDY_PORT`).
+
+## 5b. Optional: the ARDY backend
+
+[ARDY](https://github.com/nv-tlabs/ardy) is a second NVIDIA motion model on the same
+SOMA skeleton. The node's **Model** menu lists it as `ARDY-SOMA-RP-30FPS-Horizon60`, and
+requests for it go to a separate server, `ardy-api`, on port **8002**. ARDY pins different
+Python packages than Kimodo, so it gets its own image, built on top of `kimodo:1.0`. It
+uses the same `text-encoder` service, so the 8B text encoder is loaded only once.
+
+From the kimodo dir:
+
+```bash
+git clone https://github.com/nv-tlabs/ardy.git ../ardy   # or set ARDY_DIR to another path
+docker compose -f docker-compose.bridge.yaml --profile ardy build ardy-api
+docker compose -f docker-compose.bridge.yaml --profile ardy run --rm --no-deps \
+  -e HF_HUB_OFFLINE=0 ardy-api hf download nvidia/ARDY-SOMA-RP-30FPS-Horizon60
+docker compose -f docker-compose.bridge.yaml --profile ardy up ardy-api -d
+curl http://localhost:8002/health     # {"status":"ok","mock_mode":false,"backend":"ardy"}
+```
+
+`ardy-api` only starts with `--profile ardy`, so it uses no resources otherwise. On an
+RTX 2060 (6 GB), the Kimodo and ARDY models together used 2.2 GB of VRAM. Each api
+container used about 1.6 GB of RAM, on top of the text encoder's 14 GB.
 
 ## 6. Houdini Python packages
 

@@ -8,6 +8,10 @@
 # Usage (on the GPU host, from the kimodo dir):
 #   MOCK_MODE=0 docker compose -f docker-compose.bridge.yaml up text-encoder -d  # wait until healthy
 #   MOCK_MODE=0 docker compose -f docker-compose.bridge.yaml up api -d
+# Optional ARDY backend (same API on port 8002, shares the text encoder). Needs the
+# ARDY repo cloned next to the kimodo dir (or set ARDY_DIR); the image is built on
+# first use:
+#   docker compose -f docker-compose.bridge.yaml --profile ardy up ardy-api -d
 services:
   text-encoder:
     image: kimodo:1.0
@@ -45,7 +49,8 @@ services:
     environment:
       # Model to preload at startup. Pinned to the HDA's default Model so a new kimodo
       # default (blank = latest SOMA-RP) can't make the first request swap models.
-      - KIMODO_MODEL=${KIMODO_MODEL:-Kimodo-SOMA-RP-v1.2}
+      - BACKEND=kimodo
+      - RESIDENT_MODEL=${KIMODO_MODEL:-Kimodo-SOMA-RP-v1.2}
       - MOCK_MODE=${MOCK_MODE:-0}   # 0 = live inference; 1 = serve dev_reference.npz
       - OUTPUT_DIR=/workspace/output
       - TEXT_ENCODER_URL=http://text-encoder:9550/
@@ -57,6 +62,51 @@ services:
       # nvidia/Kimodo-SOMA-RP-v1.2`). Set HF_HUB_OFFLINE=0 for a one-time download.
       - HF_HUB_OFFLINE=${HF_HUB_OFFLINE:-1}
       - HF_HUB_DISABLE_XET=1   # the hf_xet downloader was observed to hang on this setup
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    depends_on:
+      text-encoder:
+        condition: service_healthy
+
+  # ARDY backend: kimodo_server.py with BACKEND=ardy. ARDY pins different Python
+  # packages than Kimodo, so it gets its own image, built on top of kimodo:1.0.
+  # Off by default; start it with --profile ardy.
+  ardy-api:
+    profiles: ["ardy"]
+    image: ardy:1.0
+    build:
+      context: ${ARDY_DIR:-../ardy}
+      dockerfile_inline: |
+        FROM kimodo:1.0
+        COPY . /opt/ardy
+        RUN python -m pip install --no-cache-dir -e /opt/ardy
+    container_name: ardy-api
+    working_dir: /workspace
+    command: uvicorn kimodo_server:app --host 0.0.0.0 --port ${ARDY_PORT:-8002}
+    volumes:
+      - ./:/workspace
+      - ${HF_HOME:-${HOME}/.cache/huggingface}:/workspace/.cache/huggingface
+    ports:
+      - "${ARDY_PORT:-8002}:${ARDY_PORT:-8002}"
+    environment:
+      - BACKEND=ardy
+      - RESIDENT_MODEL=${ARDY_MODEL:-ARDY-SOMA-RP-30FPS-Horizon60}
+      - MOCK_MODE=${MOCK_MODE:-0}
+      - OUTPUT_DIR=/workspace/output
+      - TEXT_ENCODER_URL=http://text-encoder:9550/
+      # Use only the shared text-encoder service; never fall back to loading the 8B
+      # encoder inside this container.
+      - TEXT_ENCODER_MODE=api
+      - HF_HOME=/workspace/.cache/huggingface
+      # The weights must already be cached
+      # (`hf download nvidia/ARDY-SOMA-RP-30FPS-Horizon60`).
+      - HF_HUB_OFFLINE=${HF_HUB_OFFLINE:-1}
+      - HF_HUB_DISABLE_XET=1
     deploy:
       resources:
         reservations:

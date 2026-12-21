@@ -26,8 +26,14 @@ OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 DEV_REFERENCE = OUTPUT_DIR / "dev_reference.npz"
 MOCK_MODE = os.environ.get("MOCK_MODE", "1") == "1"
 
-# Model to preload at startup; empty falls back to kimodo.DEFAULT_MODEL.
-RESIDENT_MODEL = os.environ.get("KIMODO_MODEL", "")
+# Which motion model package this server runs: "kimodo" or "ardy". The two have
+# separate Python dependencies, so each backend runs as its own server process.
+BACKEND = os.environ.get("BACKEND", "kimodo")
+if BACKEND not in ("kimodo", "ardy"):
+    raise ValueError(f"BACKEND must be 'kimodo' or 'ardy', got {BACKEND!r}")
+
+# Model to preload at startup; empty falls back to the backend's default model.
+RESIDENT_MODEL = os.environ.get("RESIDENT_MODEL", "")
 
 _jobs: dict[str, dict] = {}
 
@@ -39,31 +45,38 @@ _model_lock = asyncio.Lock()
 
 
 def _ensure_model(name: str):
-    """Load (or reuse) the resident Kimodo model. The cache key is the resolved
-    canonical model name, so aliases (e.g. an empty preload default and the HDA's
+    """Load (or reuse) the resident model. The cache key is the resolved canonical
+    model name, so aliases (e.g. an empty preload default and the HDA's
     "Kimodo-SOMA-RP-v1.2") map to the same key and reuse the loaded model instead
     of reloading. Single slot: a different model replaces the previous one to
     bound VRAM to one model at a time."""
     global _model, _model_key
     import torch
-    from kimodo import load_model
-    from kimodo.model.registry import resolve_model_name
 
-    key = resolve_model_name(name or "", default_family="Kimodo")
+    if BACKEND == "ardy":
+        from ardy.model import load_model
+        from ardy.model.registry import resolve_model_name
+        key = resolve_model_name(name or "soma")
+    else:
+        from kimodo import load_model
+        from kimodo.model.registry import resolve_model_name
+        key = resolve_model_name(name or "", default_family="Kimodo")
     if _model is not None and _model_key == key:
         return _model
     device = "cuda:0" if torch.cuda.is_available() else "cpu"
-    log.info("[RESIDENT] loading model %s on %s ...", key, device)
-    model, resolved = load_model(
-        key, device=device, default_family="Kimodo", return_resolved_name=True
-    )
+    log.info("[RESIDENT] loading %s model %s on %s ...", BACKEND, key, device)
+    if BACKEND == "ardy":
+        model = load_model(key, device=device)
+    else:
+        model = load_model(key, device=device, default_family="Kimodo")
     _model, _model_key = model, key
-    log.info("[RESIDENT] model ready: %s", resolved)
+    log.info("[RESIDENT] model ready: %s", key)
     return model
 
 
 def _build_constraints(constraints, model) -> list:
-    """Turn the request's constraint dicts into Kimodo constraint objects.
+    """Turn the request's constraint dicts into the backend's constraint objects.
+    Kimodo and ARDY share the constraint dict format and constructor order.
 
     Standard Kimodo dicts (root2d / fullbody / end-effector with local axis-angle)
     go through load_constraints_lst. The bridge also accepts two "global" dict types
@@ -74,9 +87,14 @@ def _build_constraints(constraints, model) -> list:
     if not constraints:
         return []
     import torch
-    from kimodo.constraints import (
-        load_constraints_lst, FullBodyConstraintSet, EndEffectorConstraintSet,
-    )
+    if BACKEND == "ardy":
+        from ardy.constraints import (
+            load_constraints_lst, FullBodyConstraintSet, EndEffectorConstraintSet,
+        )
+    else:
+        from kimodo.constraints import (
+            load_constraints_lst, FullBodyConstraintSet, EndEffectorConstraintSet,
+        )
     skeleton = model.skeleton
     device = skeleton.device
     # The HDA sends SOMA77 (77-joint) global data, but a SOMA-RP model constrains on
@@ -99,8 +117,10 @@ def _build_constraints(constraints, model) -> list:
             fi = torch.tensor(c["frame_indices"])
             sr = c.get("smooth_root_2d")
             sr = torch.tensor(sr, dtype=torch.float32, device=device) if sr else None
+            # The 5th argument is the root 2D path (`smooth_root_2d` in Kimodo,
+            # `root_2d` in ARDY), so pass it by position.
             if t == "fullbody-global":
-                extra.append(FullBodyConstraintSet(skeleton, fi, pos, rot, smooth_root_2d=sr))
+                extra.append(FullBodyConstraintSet(skeleton, fi, pos, rot, sr))
             else:
                 extra.append(EndEffectorConstraintSet(
                     skeleton, fi, pos, rot, sr, joint_names=c["joint_names"]))
@@ -110,7 +130,15 @@ def _build_constraints(constraints, model) -> list:
 
 
 def _infer_resident(req: "GenerateRequest", out_path: pathlib.Path) -> None:
-    """Blocking in-process inference. Mirrors kimodo/scripts/generate.py main()."""
+    """Blocking in-process inference on the configured backend."""
+    if BACKEND == "ardy":
+        _infer_ardy(req, out_path)
+    else:
+        _infer_kimodo(req, out_path)
+
+
+def _infer_kimodo(req: "GenerateRequest", out_path: pathlib.Path) -> None:
+    """Mirrors kimodo/scripts/generate.py main()."""
     from kimodo.exports.motion_io import save_kimodo_npz
 
     model = _ensure_model(req.model)
@@ -136,6 +164,58 @@ def _infer_resident(req: "GenerateRequest", out_path: pathlib.Path) -> None:
     save_kimodo_npz(str(out_path), single)
 
 
+def _infer_ardy(req: "GenerateRequest", out_path: pathlib.Path) -> None:
+    """Mirrors ardy/scripts/generate.py main() with its defaults, for one sample."""
+    import torch
+    from ardy.motion_rep.tools import length_to_mask
+    from ardy.postprocess import post_process_motion
+    from ardy.skeleton import SOMASkeleton30
+    from ardy.tools import to_numpy
+
+    model = _ensure_model(req.model)
+    device = "cuda:0" if torch.cuda.is_available() else "cpu"
+    fps = model.motion_rep.fps
+    num_frames = int(float(req.duration) * fps)
+    # Same history budget as generate.py: the trained window is 10 s, so each
+    # autoregressive step sees at most 10 s minus the generation horizon.
+    patch = model.num_frames_per_token
+    window = (int(10 * fps) // patch) * patch
+    history_frames = ((window - model.gen_horizon_len) // patch) * patch
+
+    constraint_lst = _build_constraints(req.constraints, model)
+    lengths = torch.tensor([num_frames], device=device)
+    observed_motion, motion_mask = None, None
+    if constraint_lst:
+        observed_motion, motion_mask = model.motion_rep.create_conditions_from_constraints_batched(
+            constraint_lst, lengths, to_normalize=True, device=device,
+        )
+    with torch.no_grad():
+        motion = model(
+            [req.prompt],
+            num_frames,
+            num_denoising_steps=int(model.diffusion.num_base_steps),
+            pad_mask=length_to_mask(lengths),
+            first_heading_angle=torch.zeros(1, device=device),  # facing +Z
+            motion_mask=motion_mask,
+            observed_motion=observed_motion,
+            cfg_weight=(2.0, 2.0),
+            crop_history_length=history_frames,
+        )
+        output = model.motion_rep.inverse(motion, is_normalized=True)
+    output.update(post_process_motion(
+        output["local_rot_mats"], output["root_positions"], output["foot_contacts"],
+        model.skeleton, constraint_lst=constraint_lst or None,
+    ))
+    if isinstance(model.skeleton, SOMASkeleton30):
+        output = model.skeleton.output_to_SOMASkeleton77(output)
+    output = to_numpy(output)
+    single = {
+        k: (v[0] if hasattr(v, "shape") and len(v.shape) > 0 and v.shape[0] == 1 else v)
+        for k, v in output.items()
+    }
+    np.savez(str(out_path), fps=np.asarray(fps), **single)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     if not MOCK_MODE:
@@ -144,7 +224,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Kimodo API", lifespan=lifespan)
+app = FastAPI(title=f"Motion API ({BACKEND})", lifespan=lifespan)
 
 
 class GenerateRequest(BaseModel):
@@ -178,7 +258,7 @@ def _cache_key(prompt: str, duration: float, model: str, constraints=None) -> st
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "mock_mode": MOCK_MODE}
+    return {"status": "ok", "mock_mode": MOCK_MODE, "backend": BACKEND}
 
 
 @app.get("/jobs/{job_id}/download")

@@ -156,7 +156,7 @@ def _infer_kimodo(req: "GenerateRequest", out_path: pathlib.Path) -> None:
     # Multi-prompt mode crops every constraint to each segment, and Kimodo at
     # e1c219c crashes on a crop with no frames left (nv-tlabs/kimodo#57). An empty
     # constraint adds nothing, so drop those before Kimodo builds the conditions.
-    # Remove this once that issue is fixed upstream.
+    # Remove this once that issue is fixed upstream (tracked in this repo's issue #18).
     motion_rep = model.motion_rep
     build_conditions = motion_rep.create_conditions_from_constraints_batched
 

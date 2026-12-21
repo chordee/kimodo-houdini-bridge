@@ -47,7 +47,15 @@ Prompt:
 Duration (s):
     Length of the generated motion in seconds. Kimodo models generate at most
     10 s per prompt; ARDY generates longer clips, up to 30 s. A single prompt
-    can lose energy over a long ARDY clip. At 30 fps, 3 s = 90 frames.
+    can lose energy over a long ARDY clip. At 30 fps, 3 s = 90 frames. With
+    __Additional Prompts__, this is the length of the first prompt only.
+
+Additional Prompts:
+    More prompts that play after the first one, in order, each with its own
+    duration. The clip length is the sum, up to 30 s; a Kimodo prompt can be at
+    most 10 s. Constraint frames count over the whole timeline. ARDY switches
+    prompts on 2 s boundaries and needs time to switch, so give ARDY prompts
+    more time than Kimodo prompts.
 
 Model:
     Model to generate with. Default: Kimodo-SOMA-RP-v1.2. The ARDY model

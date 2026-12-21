@@ -51,7 +51,8 @@ input 2 = **Animated Pose**(輸出 0)。mesh 會跟著動畫變形,rest 時回�
 | ARDY Server URL | `http://localhost:8002` | ARDY 模型的伺服器(選用的 `ardy-api` 服務)網址。只有 **Model** 選 `ARDY-` 模型時才會用到。 |
 | Download Dir | `$HIP/kimodo_cache` | 從伺服器透過 HTTP 下載 NPZ 的本機資料夾。 |
 | Prompt | `a person walks forward` | 動作的自然語言描述。越具體(部位、方向、速度、風格)越好。 |
-| Duration (s) | `3.0` | 片段長度(秒):Kimodo 模型上限 10 秒(Kimodo 單一提示的上限),ARDY 上限 30 秒。在 30 秒的 ARDY 測試中,走路一直很穩定,但激烈的舞蹈在約 10 秒後就平緩下來,所以單一提示在長片段中可能逐漸失去力道。30 fps 下 3 秒 = 90 幀。 |
+| Duration (s) | `3.0` | 片段長度(秒):Kimodo 模型上限 10 秒(Kimodo 單一提示的上限),ARDY 上限 30 秒。在 30 秒的 ARDY 測試中,走路一直很穩定,但激烈的舞蹈在約 10 秒後就平緩下來,所以單一提示在長片段中可能逐漸失去力道。30 fps 下 3 秒 = 90 幀。使用 **Additional Prompts** 時,這裡只代表第一個提示的長度。 |
+| Additional Prompts | _(無)_ | 接在第一個提示之後依序播放的其他提示,各自有自己的長度。見[提示時間軸](#提示時間軸選用)。 |
 | Model | `Kimodo-SOMA-RP-v1.2` | Kimodo 模型變體,以訓練資料命名:`RP` = Bones Rigplay 1(700 小時動捕,建議使用);`SEED` = BONES-SEED(288 小時公開子集,主要用於 benchmark 比較)。`ARDY-SOMA-RP-30FPS-Horizon60` 是 NVIDIA 的 ARDY 模型,使用相同骨架,跑在 ARDY 伺服器上(見[安裝指南](../docs/setup.zh-TW.md#5b-選用ardy-後端)),約束用法相同。 |
 | Force Regenerate | 關閉 | 繞過伺服器快取,即使有相同片段也強制重算。 |
 | Constraints File | _(空)_ | 選用的 [Kimodo constraints](https://research.nvidia.com/labs/sil/projects/kimodo/docs/key_concepts/constraints.html) JSON 檔(`*.json`)。見 [Constraints](#constraints選用)。 |
@@ -108,6 +109,19 @@ Kimodo 內部表示,未經 SOMA77 展開——同樣讀得進來,見下方說明
 
 常見用途:在 `contact == 1` 期間鎖住腳部以消除腳滑,或偵測 `0` → `1` 的轉換作為腳步事件,
 用來驅動塵土、貼花或音效。
+
+### 提示時間軸(選用)
+
+**Prompt** 與 **Duration** 是第一段。**Additional Prompts** 的每一列會在它之後再加一段,片段會依序
+播放這些提示,例如先「a person walks forward」4 秒,再「a person jumps in place」3 秒,最後
+「a person sits down on the floor」4 秒。
+
+- 片段長度是各段長度相加,上限 30 秒。Kimodo 的單一提示最多 10 秒;ARDY 的單一提示可以用滿 30 秒。
+- 約束的幀號以整條時間軸計算,所以第一段長 4 秒時,Houdini 第 120 幀的路徑點就是第一段的最後一幀。
+- Kimodo 會一段接一段生成,段與段之間以 5 幀過場銜接,所以每個新提示的開頭會有短暫的過場。
+- ARDY 每次生成 2 秒的窗口,每個窗口使用「窗口中間那一幀所在段落」的提示,所以提示切換會對齊到最近的 2 秒。
+  ARDY 切換也需要時間:在上面的走路、跳、坐下例子中,ARDY 略過了 3 秒的跳,而 Kimodo 有跳,
+  ARDY 單獨使用同一個提示時也會跳。請給 ARDY 的提示比 Kimodo 更長的時間。
 
 ### Constraints（選用）
 
@@ -173,7 +187,8 @@ Time Warp 也能用,但會逐格跳動。
 
 ### 快取
 
-伺服器以 `prompt + duration + model + constraints` 的 SHA-256 雜湊為鍵快取。相同設定再跑會
+伺服器以 `prompt + duration + model + constraints` 的 SHA-256 雜湊為鍵快取,使用 **Additional Prompts** 時
+也會納入提示時間軸。相同設定再跑會
 即時回傳(Status 顯示 `Done (cached)`);開 **Force Regenerate** 可繞過。
 
 ### 前置條件

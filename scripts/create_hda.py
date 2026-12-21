@@ -150,12 +150,24 @@ url          = node.parm("ardy_server_url" if _ardy else "server_url").eval().rs
 download_dir = node.parm("download_dir").eval()
 
 try:
+    # Prompt timeline: Prompt / Duration is the first segment, then each Additional
+    # Prompts entry plays after it in order.
+    timeline = [(node.parm("prompt").eval(), node.parm("duration").eval())]
+    for i in range(1, node.parm("extra_prompts").eval() + 1):
+        timeline.append((node.parm("seg_prompt%d" % i).eval(), node.parm("seg_duration%d" % i).eval()))
+    total_duration = sum(d for _, d in timeline)
+
     # Kimodo generates at most 10 s per prompt. ARDY generates in 2 s chunks over a
-    # sliding 8 s history, so it can go longer; 30 s was tested.
-    max_duration = 30.0 if _ardy else 10.0
-    if node.parm("duration").eval() > max_duration:
-        raise ValueError("Duration is limited to %g s for %s models."
-                         % (max_duration, "ARDY" if _ardy else "Kimodo"))
+    # sliding 8 s history, so one prompt can run longer. The whole clip is capped at
+    # 30 s, the longest tested.
+    max_segment = 30.0 if _ardy else 10.0
+    if any(d > max_segment for _, d in timeline):
+        raise ValueError("Each prompt's duration is limited to %g s for %s models."
+                         % (max_segment, "ARDY" if _ardy else "Kimodo"))
+    if any(d <= 0 for _, d in timeline):
+        raise ValueError("Every prompt needs a duration above 0 s.")
+    if total_duration > 30.0:
+        raise ValueError("The total duration of all prompts is limited to 30 s (now %g s)." % total_duration)
 
     # Optional Kimodo constraints: the inline JSON wins; otherwise read the file.
     raw = node.parm("constraints_json").eval().strip()
@@ -184,7 +196,7 @@ try:
                     raise ValueError("Waypoint `frame` values must be >= 1 (Houdini frame numbers).")
             elif len(pts) > 1:
                 # SOMA models run at 30 fps: num_frames = int(duration * 30)
-                T = max(2, int(node.parm("duration").eval() * 30))
+                T = max(2, int(total_duration * 30))
                 frames = [int(round(i * (T - 1) / (len(pts) - 1))) for i in range(len(pts))]
             else:
                 frames = [0]
@@ -259,10 +271,14 @@ try:
         f"{url}/generate",
         json={
             "prompt":      node.parm("prompt").eval(),
-            "duration":    node.parm("duration").eval(),
+            "duration":    total_duration,
             "model":       node.parm("model").evalAsString(),
             "force":       bool(node.parm("force").eval()),
             "constraints": constraints,
+            # Sent only for a timeline, so single-prompt requests and their cache
+            # entries stay as before.
+            "segments":    [{"prompt": p, "duration": d} for p, d in timeline]
+                           if len(timeline) > 1 else None,
         },
         timeout=30,
     )
@@ -562,6 +578,18 @@ def build_hda(node_name, description, hda_path, generate_cb, skin_sections=None)
         default_value=(3.0,), min=0.5, max=30.0, max_is_strict=True,
         help="Up to 10 s for Kimodo models, up to 30 s for ARDY.",
     ))
+    extra_prompts = hou.FolderParmTemplate(
+        "extra_prompts", "Additional Prompts",
+        parm_templates=(
+            hou.StringParmTemplate("seg_prompt#", "Prompt", 1, default_value=("",)),
+            hou.FloatParmTemplate("seg_duration#", "Duration (s)", 1, default_value=(3.0,),
+                                  min=0.5, max=30.0, max_is_strict=True),
+        ),
+        folder_type=hou.folderType.MultiparmBlock,
+    )
+    extra_prompts.setHelp("Prompts that play after the first one, in order. Total of all "
+                          "prompts: up to 30 s. Constraint frames count over the whole timeline.")
+    ptg.append(extra_prompts)
     ptg.append(hou.MenuParmTemplate(
         "model", "Model",
         ("Kimodo-SOMA-RP-v1.2", "Kimodo-SOMA-RP-v1.1", "Kimodo-SOMA-SEED-v1.1", "Kimodo-SOMA-RP-v1",

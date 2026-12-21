@@ -55,7 +55,8 @@ normal use:
 | ARDY Server URL | `http://localhost:8002` | URL of the server for the ARDY model (the optional `ardy-api` service). Used only when **Model** is an `ARDY-` model. |
 | Download Dir | `$HIP/kimodo_cache` | Local folder where finished NPZ files are downloaded from the server over HTTP. |
 | Prompt | `a person walks forward` | Natural language description of the motion. Be specific about body part, direction, speed and style. |
-| Duration (s) | `3.0` | Length of the clip in seconds: up to 10 s for Kimodo models (Kimodo's per-prompt limit), up to 30 s for ARDY. In a 30 s ARDY test, walking stayed steady, but an energetic dance calmed down after about 10 s, so a single prompt can lose energy over a long clip. At 30 fps, 3 s = 90 frames. |
+| Duration (s) | `3.0` | Length of the clip in seconds: up to 10 s for Kimodo models (Kimodo's per-prompt limit), up to 30 s for ARDY. In a 30 s ARDY test, walking stayed steady, but an energetic dance calmed down after about 10 s, so a single prompt can lose energy over a long clip. At 30 fps, 3 s = 90 frames. With **Additional Prompts**, this is the length of the first prompt only. |
+| Additional Prompts | _(none)_ | More prompts that play after the first one, each with its own duration. See [Prompt timeline](#prompt-timeline-optional). |
 | Model | `Kimodo-SOMA-RP-v1.2` | Kimodo model variant, named by training data: `RP` = Bones Rigplay 1 (700 h mocap, recommended); `SEED` = BONES-SEED (288 h public subset, mainly for benchmark comparison). `ARDY-SOMA-RP-30FPS-Horizon60` is NVIDIA's ARDY model on the same skeleton; it runs on the ARDY server (see [Setup Guide](../docs/setup.md#5b-optional-the-ardy-backend)) and takes the same constraints. |
 | Force Regenerate | `off` | Bypass the server cache and re-run inference even if a matching clip exists. |
 | Constraints File | _(empty)_ | Optional [Kimodo constraints](https://research.nvidia.com/labs/sil/projects/kimodo/docs/key_concepts/constraints.html) JSON file (`*.json`). See [Constraints](#constraints-optional). |
@@ -120,6 +121,25 @@ planted"; use `ToeBase` in that case.
 Typical uses: locking a foot in place while `contact == 1` to kill foot skating, or
 detecting the `0` → `1` transition as a footstep event to drive dust, decals or audio
 cues.
+
+### Prompt timeline (optional)
+
+**Prompt** and **Duration** are the first segment. Each entry in **Additional Prompts**
+adds a segment after it, so the clip plays the prompts in order, for example "a person
+walks forward" for 4 s, then "a person jumps in place" for 3 s, then "a person sits down
+on the floor" for 4 s.
+
+- The clip length is the sum of the durations, up to 30 s. A Kimodo prompt can be at
+  most 10 s long; an ARDY prompt can take the whole 30 s.
+- Constraint frames count over the whole timeline, so a waypoint at Houdini frame 120
+  is the last frame of a 4 s first prompt.
+- Kimodo generates the segments one after another and blends 5 frames between them, so
+  each new prompt starts with a short transition.
+- ARDY generates 2 s windows and gives each window the prompt that holds the window's
+  middle frame, so prompt changes snap to the nearest 2 s. ARDY also needs time to switch:
+  in the walk, jump, sit example above, ARDY skipped the 3 s jump, while Kimodo jumped and
+  ARDY jumped when given the same prompt alone. Give ARDY prompts more time than Kimodo
+  prompts.
 
 ### Constraints (optional)
 
@@ -196,7 +216,8 @@ one clip frame to the next.
 
 ### Caching
 
-The server caches results by a SHA-256 hash of `prompt + duration + model + constraints`.
+The server caches results by a SHA-256 hash of `prompt + duration + model + constraints`,
+plus the prompt timeline when **Additional Prompts** is used.
 Re-running with identical settings returns instantly (Status shows `Done (cached)`); enable
 **Force Regenerate** to bypass it.
 

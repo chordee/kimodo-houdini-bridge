@@ -150,6 +150,13 @@ url          = node.parm("ardy_server_url" if _ardy else "server_url").eval().rs
 download_dir = node.parm("download_dir").eval()
 
 try:
+    # Kimodo generates at most 10 s per prompt. ARDY generates in 2 s chunks over a
+    # sliding 8 s history, so it can go longer; 30 s was tested.
+    max_duration = 30.0 if _ardy else 10.0
+    if node.parm("duration").eval() > max_duration:
+        raise ValueError("Duration is limited to %g s for %s models."
+                         % (max_duration, "ARDY" if _ardy else "Kimodo"))
+
     # Optional Kimodo constraints: the inline JSON wins; otherwise read the file.
     raw = node.parm("constraints_json").eval().strip()
     if not raw:
@@ -552,8 +559,8 @@ def build_hda(node_name, description, hda_path, generate_cb, skin_sections=None)
     ))
     ptg.append(hou.FloatParmTemplate(
         "duration", "Duration (s)", 1,
-        default_value=(3.0,), min=0.5, max=10.0, max_is_strict=True,
-        help="Kimodo generates at most 10 s per prompt.",
+        default_value=(3.0,), min=0.5, max=30.0, max_is_strict=True,
+        help="Up to 10 s for Kimodo models, up to 30 s for ARDY.",
     ))
     ptg.append(hou.MenuParmTemplate(
         "model", "Model",

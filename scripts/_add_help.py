@@ -51,8 +51,9 @@ HELP_CARD = (
     '    Examples: "a person walks forward", "someone waves their hand".\n'
     "\n"
     "Duration (s):\n"
-    "    Length of the generated motion in seconds, up to 10 s (Kimodo's per-prompt\n"
-    "    limit). At 30 fps, 3 s = 90 frames.\n"
+    "    Length of the generated motion in seconds. Kimodo models generate at most\n"
+    "    10 s per prompt; ARDY generates longer clips, up to 30 s. A single prompt\n"
+    "    can lose energy over a long ARDY clip. At 30 fps, 3 s = 90 frames.\n"
     "\n"
     "Model:\n"
     "    Model to generate with. Default: Kimodo-SOMA-RP-v1.2. The ARDY model\n"

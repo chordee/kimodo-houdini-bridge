@@ -32,6 +32,10 @@ BACKEND = os.environ.get("BACKEND", "kimodo")
 if BACKEND not in ("kimodo", "ardy"):
     raise ValueError(f"BACKEND must be 'kimodo' or 'ardy', got {BACKEND!r}")
 
+# Longest clip per request. Kimodo documents 10 s per prompt; ARDY generates in
+# chunks over a sliding history, and 30 s was tested.
+MAX_DURATION = {"kimodo": 10.0, "ardy": 30.0}[BACKEND]
+
 # Model to preload at startup; empty falls back to the backend's default model.
 RESIDENT_MODEL = os.environ.get("RESIDENT_MODEL", "")
 
@@ -280,6 +284,8 @@ def download_job(job_id: str) -> FileResponse:
 
 @app.post("/generate", status_code=202)
 async def generate(req: GenerateRequest) -> JobStatus:
+    if not 0 < req.duration <= MAX_DURATION:
+        raise HTTPException(422, f"duration must be in (0, {MAX_DURATION:g}] s for the {BACKEND} backend.")
     job_id = uuid.uuid4().hex
     _jobs[job_id] = {"status": "queued", "started_at": _time.monotonic(), "prompt": req.prompt}
     asyncio.create_task(_run_job(job_id, req))

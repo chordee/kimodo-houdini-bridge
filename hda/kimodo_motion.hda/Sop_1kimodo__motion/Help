@@ -41,7 +41,8 @@ Prompt:
     Examples: "a person walks forward", "someone waves their hand".
 
 Duration (s):
-    Length of the generated motion in seconds. At 30 fps, 3 s = 90 frames.
+    Length of the generated motion in seconds, up to 10 s (Kimodo's per-prompt
+    limit). At 30 fps, 3 s = 90 frames.
 
 Model:
     Kimodo model variant. Default: Kimodo-SOMA-RP-v1.2.

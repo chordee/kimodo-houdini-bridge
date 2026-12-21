@@ -50,7 +50,7 @@ input 2 = **Animated Pose**(輸出 0)。mesh 會跟著動畫變形,rest 時回�
 | API Server URL | `http://localhost:8001` | 執行中的 `kimodo_server` 網址。伺服器在別台就指過去。 |
 | Download Dir | `$HIP/kimodo_cache` | 從伺服器透過 HTTP 下載 NPZ 的本機資料夾。 |
 | Prompt | `a person walks forward` | 動作的自然語言描述。越具體(部位、方向、速度、風格)越好。 |
-| Duration (s) | `3.0` | 片段長度(秒)。30 fps 下 3 秒 = 90 幀。 |
+| Duration (s) | `3.0` | 片段長度(秒),上限 10 秒(Kimodo 單一提示的上限)。30 fps 下 3 秒 = 90 幀。 |
 | Model | `Kimodo-SOMA-RP-v1.2` | Kimodo 模型變體,以訓練資料命名:`RP` = Bones Rigplay 1(700 小時動捕,建議使用);`SEED` = BONES-SEED(288 小時公開子集,主要用於 benchmark 比較)。 |
 | Force Regenerate | 關閉 | 繞過伺服器快取,即使有相同片段也強制重算。 |
 | Constraints File | _(空)_ | 選用的 [Kimodo constraints](https://research.nvidia.com/labs/sil/projects/kimodo/docs/key_concepts/constraints.html) JSON 檔(`*.json`)。見 [Constraints](#constraints選用)。 |

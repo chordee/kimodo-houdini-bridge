@@ -53,7 +53,8 @@
         label   "Duration (s)"
         type    float
         default { "3" }
-        range   { 0.5 30 }
+        help    "Kimodo generates at most 10 s per prompt."
+        range   { 0.5 10! }
     }
     parm {
         name    "model"

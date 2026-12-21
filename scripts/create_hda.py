@@ -542,7 +542,8 @@ def build_hda(node_name, description, hda_path, generate_cb, skin_sections=None)
     ))
     ptg.append(hou.FloatParmTemplate(
         "duration", "Duration (s)", 1,
-        default_value=(3.0,), min=0.5, max=30.0,
+        default_value=(3.0,), min=0.5, max=10.0, max_is_strict=True,
+        help="Kimodo generates at most 10 s per prompt.",
     ))
     ptg.append(hou.MenuParmTemplate(
         "model", "Model",

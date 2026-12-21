@@ -47,7 +47,8 @@ HELP_CARD = (
     '    Examples: "a person walks forward", "someone waves their hand".\n'
     "\n"
     "Duration (s):\n"
-    "    Length of the generated motion in seconds. At 30 fps, 3 s = 90 frames.\n"
+    "    Length of the generated motion in seconds, up to 10 s (Kimodo's per-prompt\n"
+    "    limit). At 30 fps, 3 s = 90 frames.\n"
     "\n"
     "Model:\n"
     "    Kimodo model variant. Default: Kimodo-SOMA-RP-v1.2.\n"

@@ -51,8 +51,10 @@ input 2 = **Animated Pose**(輸出 0)。mesh 會跟著動畫變形,rest 時回�
 | ARDY Server URL | `http://localhost:8002` | ARDY 模型的伺服器(選用的 `ardy-api` 服務)網址。只有 **Model** 選 `ARDY-` 模型時才會用到。 |
 | Download Dir | `$HIP/kimodo_cache` | 從伺服器透過 HTTP 下載 NPZ 的本機資料夾。 |
 | Prompt | `a person walks forward` | 動作的自然語言描述。越具體(部位、方向、速度、風格)越好。 |
-| Duration (s) | `3.0` | 片段長度(秒):Kimodo 模型上限 10 秒(Kimodo 單一提示的上限),ARDY 上限 30 秒。在 30 秒的 ARDY 測試中,走路一直很穩定,但激烈的舞蹈在約 10 秒後就平緩下來,所以單一提示在長片段中可能逐漸失去力道。30 fps 下 3 秒 = 90 幀。使用 **Additional Prompts** 時,這裡只代表第一個提示的長度。 |
+| Duration (s) | `3.0` | 片段長度(秒):Kimodo 模型上限 10 秒(Kimodo 單一提示的上限),ARDY 上限 30 秒。在 30 秒的 ARDY 測試中,走路有時會中途停下,激烈的舞蹈也在約 10 秒後就平緩下來,所以單一提示在長片段中可能逐漸失去力道;見 [Kimodo vs ARDY](../docs/kimodo-vs-ardy.md#length)。30 fps 下 3 秒 = 90 幀。使用 **Additional Prompts** 時,這裡只代表第一個提示的長度。 |
 | Additional Prompts | _(無)_ | 接在第一個提示之後依序播放的其他提示,各自有自己的長度。見[提示時間軸](#提示時間軸選用)。 |
+| Continue From NPZ | 關 | 保留 **NPZ Path** 片段的開頭,在它之後生成提示的內容。只支援 ARDY 模型。見[接續既有片段](#接續既有片段選用ardy)。 |
+| Continue at Frame | `0` | 要保留到來源片段的哪一幀(Houdini 幀號)。`0` 代表保留整段,也就是在片段後面接著延長。 |
 | Model | `Kimodo-SOMA-RP-v1.2` | Kimodo 模型變體,以訓練資料命名:`RP` = Bones Rigplay 1(700 小時動捕,建議使用);`SEED` = BONES-SEED(288 小時公開子集,主要用於 benchmark 比較)。`ARDY-SOMA-RP-30FPS-Horizon60` 是 NVIDIA 的 ARDY 模型,使用相同骨架,跑在 ARDY 伺服器上(見[安裝指南](../docs/setup.zh-TW.md#5b-選用ardy-後端)),約束用法相同。 |
 | Force Regenerate | 關閉 | 繞過伺服器快取,即使有相同片段也強制重算。 |
 | Constraints File | _(空)_ | 選用的 [Kimodo constraints](https://research.nvidia.com/labs/sil/projects/kimodo/docs/key_concepts/constraints.html) JSON 檔(`*.json`)。見 [Constraints](#constraints選用)。 |
@@ -120,8 +122,21 @@ Kimodo 內部表示,未經 SOMA77 展開——同樣讀得進來,見下方說明
 - 約束的幀號以整條時間軸計算,所以第一段長 4 秒時,Houdini 第 120 幀的路徑點就是第一段的最後一幀。
 - Kimodo 會一段接一段生成,段與段之間以 5 幀過場銜接,所以每個新提示的開頭會有短暫的過場。
 - ARDY 每次生成 2 秒的窗口,每個窗口使用「窗口中間那一幀所在段落」的提示,所以提示切換會對齊到最近的 2 秒。
-  ARDY 切換也需要時間:在上面的走路、跳、坐下例子中,ARDY 略過了 3 秒的跳,而 Kimodo 有跳,
+  ARDY 切換也需要時間:在上面的走路、跳、坐下例子中,ARDY 跑 3 次只跳了 1 次,而 Kimodo 有跳,
   ARDY 單獨使用同一個提示時也會跳。請給 ARDY 的提示比 Kimodo 更長的時間。
+
+### 接續既有片段(選用,ARDY)
+
+打開 **Continue From NPZ**,就會以 **NPZ Path** 的片段為基礎,而不是從頭生成。例如延長一段滿意的片段,
+或保留前 3 秒、重新生成後面的部分。需要 ARDY 模型。來源可以是任何含 `local_rot_mats` 與
+`root_positions` 的 SOMA77 片段,包括 Kimodo 生成的片段。
+
+- 來源的第 1 幀到 **Continue at Frame** 會原封不動保留,提示(**Prompt**、**Duration** 與
+  **Additional Prompts**)的內容接在後面生成。`0` 代表保留整段。至少要保留 4 幀。
+- 結果是一個新的 NPZ,**NPZ Path** 會改指向它;來源檔案不會被修改。
+- 約束的幀號以結果計算。保留的幀不能加約束;沒有 `frame` 屬性的根路徑只會分布在新生成的幀上。
+- 保留的幀會作為 ARDY 的歷史,新動作會從它們接續下去。接縫處是速度在一幀內的變化,不是位置跳動:
+  測試中接縫的關節加速度是 10 到 11 m/s²,是各片段中最大的,其餘部分的第 95 百分位約 7 m/s²。
 
 ### Constraints（選用）
 

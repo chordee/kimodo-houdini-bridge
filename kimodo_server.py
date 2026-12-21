@@ -188,8 +188,63 @@ def _infer_kimodo(req: "GenerateRequest", out_path: pathlib.Path) -> None:
     save_kimodo_npz(str(out_path), single)
 
 
+def _ardy_continue(model, init_feats, total, text_for_window, motion_mask, observed_motion,
+                   num_steps, cfg_weight, crop):
+    """ARDY's __call__ generation loop, seeded with an existing clip.
+
+    __call__ refuses an init history together with history cropping, but a
+    continuation needs both: the existing clip as history, and cropping so a long
+    continuation stays inside the 10 s trained window. This follows __call__ step
+    for step: the existing frames are encoded into the latent history once, and the
+    history then stays latent and is cropped each window. It calls ARDY's private
+    methods, so it depends on ARDY's internals (checked at e706e27).
+    """
+    import torch
+    from ardy.model.ardy_model import translate_normalized_root_motion
+
+    device = model.device
+    hz, patch = model.gen_horizon_len, model.num_frames_per_token
+    init_len = init_feats.shape[1]
+    steps = int(np.ceil((total - init_len) / hz))
+    num_gen = steps * hz + init_len
+    motion_len_pad = torch.tensor([int(np.ceil(total / patch)) * patch], device=device)
+    motion_pad_mask = torch.arange(num_gen, device=device) < motion_len_pad[:, None]
+
+    if motion_mask is not None:
+        motion_mask, observed_motion = motion_mask[:, :num_gen], observed_motion[:, :num_gen]
+    history, global_transl, heading = model._encode_init_history(init_feats, 1)
+    indices = list(range(num_steps))[::-1]
+    num_steps_t = torch.tensor([num_steps], device=device)
+    model.diffusion.calc_diffusion_vars(model.diffusion.space_timesteps(num_steps_t[0])[0])
+    generation_len = torch.ones(1, device=device, dtype=torch.long) * hz
+
+    for step in range(steps):
+        end = step * hz + init_len
+        start = max(0, end - crop)
+        text_feat, text_pad_mask = text_for_window(end)
+        history = model._generate_window(
+            history, global_transl, start, end, num_gen, text_feat, text_pad_mask, heading,
+            motion_mask, observed_motion, num_steps_t, cfg_weight, indices,
+            progress_bar=lambda iterable: iterable,
+        )
+        center = (end + generation_len - 1).clamp(min=0)
+        history, center_pos, new_root_motion = model._recenter_history(history, center, requantize=True)
+        global_transl = global_transl + center_pos
+        headings = model.motion_rep.get_root_heading_angle(
+            model.motion_rep.global_root_stats.unnormalize(new_root_motion))
+        heading = headings[:, max(0, new_root_motion.shape[1] - crop)]
+
+    root_motion, latent_body = model.hybrid.get_root_and_latent_body_motion_from_hybrid(history)
+    history = model.hybrid.get_hybrid_motion_from_root_and_latent_body_motion(
+        translate_normalized_root_motion(root_motion, global_transl, model.motion_rep), latent_body)
+    motion = model.hybrid.get_explicit_motion_from_hybrid_autoregressive(
+        history, motion_pad_mask, motion_len_pad, motion_mask=motion_mask, crop_history_length=crop)
+    return motion[:, :total]
+
+
 def _infer_ardy(req: "GenerateRequest", out_path: pathlib.Path) -> None:
-    """Mirrors ardy/scripts/generate.py main() with its defaults, for one sample."""
+    """Mirrors ardy/scripts/generate.py main() with its defaults, for one sample.
+    With continue_npz, the existing clip seeds the history (see _ardy_continue)."""
     import torch
     from ardy.motion_rep.tools import length_to_mask
     from ardy.postprocess import post_process_motion
@@ -198,63 +253,110 @@ def _infer_ardy(req: "GenerateRequest", out_path: pathlib.Path) -> None:
 
     model = _ensure_model(req.model)
     device = "cuda:0" if torch.cuda.is_available() else "cpu"
-    fps = model.motion_rep.fps
-    timeline = _timeline(req)
-    seg_frames = [int(float(d) * fps) for _, d in timeline]
-    num_frames = sum(seg_frames)
+    rep = model.motion_rep
+    fps = rep.fps
+    hz, patch = model.gen_horizon_len, model.num_frames_per_token
     # Same history budget as generate.py: the trained window is 10 s, so each
     # autoregressive step sees at most 10 s minus the generation horizon.
-    patch = model.num_frames_per_token
     window = (int(10 * fps) // patch) * patch
-    history_frames = ((window - model.gen_horizon_len) // patch) * patch
+    history_frames = ((window - hz) // patch) * patch
 
+    # Frames of an existing clip to keep at the start of the result, unchanged.
+    prefix = _load_continue_npz(req)
+    keep = len(prefix["root_positions"]) if prefix else 0
+    if prefix and keep < patch:
+        raise ValueError(f"Continuing needs at least {patch} frames of the existing clip.")
+    # ARDY's history is in whole tokens, so generation starts at the last token
+    # boundary inside the kept frames; the few generated frames that overlap the
+    # kept ones are dropped.
+    seed = keep // patch * patch
+
+    timeline = _timeline(req)
+    seg_frames = [int(float(d) * fps) for _, d in timeline]
+    seg_ends = np.cumsum(seg_frames)
+    total = keep + int(seg_ends[-1])
+
+    # Constraint frames count over the whole result; ARDY never constrains history.
     constraint_lst = _build_constraints(req.constraints, model)
-    lengths = torch.tensor([num_frames], device=device)
+    cond_len = total + hz
     observed_motion, motion_mask = None, None
     if constraint_lst:
-        observed_motion, motion_mask = model.motion_rep.create_conditions_from_constraints_batched(
-            constraint_lst, lengths, to_normalize=True, device=device,
+        observed_motion, motion_mask = rep.create_conditions_from_constraints_batched(
+            constraint_lst, torch.tensor([cond_len], device=device), to_normalize=True, device=device,
         )
-    # ARDY generates one gen_horizon_len window at a time with a single text
-    # embedding. For a timeline, encode every prompt once and give each window the
-    # prompt whose segment holds the window's middle frame. This wraps ARDY's private
-    # _generate_window, so it depends on that method's signature.
-    texts = [p for p, _ in timeline]
-    text_feat, text_pad_mask = model._encode_text(texts)
-    seg_ends = np.cumsum(seg_frames)
-    generate_window = model._generate_window
 
-    def window_with_segment_prompt(history_sequence, global_transl, history_start_frame,
-                                   history_end_frame, total_frames, _text_feat, _text_pad_mask,
-                                   *args, **kwargs):
-        mid = history_end_frame + model.gen_horizon_len // 2
-        i = min(int(np.searchsorted(seg_ends, mid, side="right")), len(texts) - 1)
-        return generate_window(history_sequence, global_transl, history_start_frame,
-                               history_end_frame, total_frames, text_feat[i:i + 1],
-                               text_pad_mask[i:i + 1], *args, **kwargs)
+    # Encode each prompt once. Each 2 s window takes the prompt whose segment holds
+    # the window's middle frame (counted from the start of the new frames).
+    text_feat, text_pad_mask = model._encode_text([p for p, _ in timeline])
 
-    model._generate_window = window_with_segment_prompt
-    try:
-        with torch.no_grad():
-            motion = model(
-                texts[:1],
-                num_frames,
-                num_denoising_steps=int(model.diffusion.num_base_steps),
-                pad_mask=length_to_mask(lengths),
-                first_heading_angle=torch.zeros(1, device=device),  # facing +Z
-                motion_mask=motion_mask,
-                observed_motion=observed_motion,
-                cfg_weight=(2.0, 2.0),
-                text_feat=text_feat[:1],
-                text_pad_mask=text_pad_mask[:1],
-                crop_history_length=history_frames,
+    def segment_at(window_start):
+        mid = window_start - keep + hz // 2
+        return min(int(np.searchsorted(seg_ends, mid, side="right")), len(timeline) - 1)
+
+    with torch.no_grad():
+        if prefix:
+            # Seed with at most one history budget of the kept frames, the most
+            # history any window sees, so the first window's heading is the heading
+            # at the start of its history, as in __call__. `off` maps the loop's
+            # frame numbers back to the result's.
+            off = seed - min(seed, history_frames)
+            local77 = torch.tensor(prefix["local_rot_mats"][off:seed], dtype=torch.float32, device=device)
+            local = model.skeleton.from_SOMASkeleton77(local77) \
+                if isinstance(model.skeleton, SOMASkeleton30) else local77
+            root = torch.tensor(prefix["root_positions"][off:seed], dtype=torch.float32, device=device)
+            init_feats = rep(local[None], root[None], to_normalize=True)
+
+            def text_for_window(window_start):
+                k = segment_at(window_start + off)
+                return text_feat[k:k + 1], text_pad_mask[k:k + 1]
+
+            motion = _ardy_continue(
+                model, init_feats, total - off, text_for_window,
+                motion_mask[:, off:] if motion_mask is not None else None,
+                observed_motion[:, off:] if observed_motion is not None else None,
+                int(model.diffusion.num_base_steps), (2.0, 2.0), history_frames,
             )
-            output = model.motion_rep.inverse(motion, is_normalized=True)
-    finally:
-        del model._generate_window   # back to the class method
+            output = rep.inverse(motion[:, keep - off:total - off], is_normalized=True)
+        else:
+            # A fresh clip runs ARDY's own batch generation. For a timeline, swap in
+            # each window's prompt by wrapping ARDY's private _generate_window, so this
+            # depends on that method's signature.
+            generate_window = model._generate_window
+
+            def window_with_segment_prompt(history_sequence, global_transl, history_start_frame,
+                                           history_end_frame, total_frames, _text_feat, _text_pad_mask,
+                                           *args, **kwargs):
+                k = segment_at(history_end_frame)
+                return generate_window(history_sequence, global_transl, history_start_frame,
+                                       history_end_frame, total_frames, text_feat[k:k + 1],
+                                       text_pad_mask[k:k + 1], *args, **kwargs)
+
+            lengths = torch.tensor([total], device=device)
+            model._generate_window = window_with_segment_prompt
+            try:
+                motion = model(
+                    ["unused: text_feat is given"],
+                    total,
+                    num_denoising_steps=int(model.diffusion.num_base_steps),
+                    pad_mask=length_to_mask(lengths),
+                    first_heading_angle=torch.zeros(1, device=device),  # facing +Z
+                    motion_mask=motion_mask[:, :total] if motion_mask is not None else None,
+                    observed_motion=observed_motion[:, :total] if observed_motion is not None else None,
+                    cfg_weight=(2.0, 2.0),
+                    text_feat=text_feat[:1],
+                    text_pad_mask=text_pad_mask[:1],
+                    crop_history_length=history_frames,
+                )
+            finally:
+                del model._generate_window   # back to the class method
+            output = rep.inverse(motion, is_normalized=True)
+
+    # Post-process only the generated frames; kept frames stay as they were.
+    new_constraints = [c.crop_move(keep, total) for c in constraint_lst] if keep else constraint_lst
+    new_constraints = [c for c in new_constraints if len(c.frame_indices) > 0]
     output.update(post_process_motion(
         output["local_rot_mats"], output["root_positions"], output["foot_contacts"],
-        model.skeleton, constraint_lst=constraint_lst or None,
+        model.skeleton, constraint_lst=new_constraints or None,
     ))
     if isinstance(model.skeleton, SOMASkeleton30):
         output = model.skeleton.output_to_SOMASkeleton77(output)
@@ -263,6 +365,8 @@ def _infer_ardy(req: "GenerateRequest", out_path: pathlib.Path) -> None:
         k: (v[0] if hasattr(v, "shape") and len(v.shape) > 0 and v.shape[0] == 1 else v)
         for k, v in output.items()
     }
+    if prefix:
+        single = {k: np.concatenate([prefix[k].astype(v.dtype), v]) for k, v in single.items() if k in prefix}
     np.savez(str(out_path), fps=np.asarray(fps), **single)
 
 
@@ -292,6 +396,30 @@ class GenerateRequest(BaseModel):
     # Prompt timeline: when given, these segments play in order and replace
     # prompt/duration. Constraint frame indices count over the whole timeline.
     segments: Optional[list[Segment]] = None
+    # Continue an existing clip (ARDY only): a base64 SOMA77 NPZ and how many of its
+    # frames to keep. The result is those frames followed by the generated ones, and
+    # constraint frame indices count over the result.
+    continue_npz: Optional[str] = None
+    continue_frames: Optional[int] = None
+
+
+def _load_continue_npz(req: GenerateRequest) -> Optional[dict]:
+    """The kept frames of the clip to continue, as per-frame arrays, or None."""
+    if not req.continue_npz:
+        return None
+    import base64
+    import io
+    data = np.load(io.BytesIO(base64.b64decode(req.continue_npz)))
+    for key in ("local_rot_mats", "root_positions"):
+        if key not in data.files:
+            raise ValueError(f"The NPZ to continue has no {key!r} array.")
+    n = len(data["root_positions"])
+    if data["local_rot_mats"].shape[1:] != (77, 3, 3):
+        raise ValueError("The NPZ to continue must be a SOMA77 clip.")
+    keep = n if req.continue_frames is None else req.continue_frames
+    if not 0 < keep <= n:
+        raise ValueError(f"continue_frames must be in 1..{n} for this clip.")
+    return {k: data[k][:keep] for k in data.files if data[k].ndim > 0 and len(data[k]) == n}
 
 
 def _timeline(req: GenerateRequest) -> list[tuple[str, float]]:
@@ -312,10 +440,14 @@ class JobStatus(BaseModel):
     cached: Optional[bool] = None    # True if served from a cached NPZ
 
 
-def _cache_key(prompt: str, duration: float, model: str, constraints=None, segments=None) -> str:
+def _cache_key(prompt: str, duration: float, model: str, constraints=None, segments=None,
+               continue_from=None) -> str:
     key = {"prompt": prompt, "duration": duration, "model": model, "constraints": constraints}
-    if segments:   # only timeline requests carry it, so single-prompt keys are unchanged
+    # Only timeline and continue requests carry these, so other keys are unchanged.
+    if segments:
         key["segments"] = segments
+    if continue_from:
+        key["continue_from"] = continue_from
     payload = json.dumps(key, sort_keys=True)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
@@ -349,6 +481,8 @@ async def generate(req: GenerateRequest) -> JobStatus:
         raise HTTPException(422, f"each prompt's duration must be in (0, {MAX_SEGMENT:g}] s for the {BACKEND} backend.")
     if sum(durations) > MAX_TOTAL:
         raise HTTPException(422, f"total duration must be at most {MAX_TOTAL:g} s.")
+    if req.continue_npz and BACKEND != "ardy":
+        raise HTTPException(422, "continuing an existing clip needs an ARDY model.")
     job_id = uuid.uuid4().hex
     _jobs[job_id] = {"status": "queued", "started_at": _time.monotonic(), "prompt": req.prompt}
     asyncio.create_task(_run_job(job_id, req))
@@ -412,7 +546,12 @@ async def _run_job(job_id: str, req: GenerateRequest) -> None:
             return
 
         segments = [s.model_dump() for s in req.segments] if req.segments else None
-        out_path = OUTPUT_DIR / f"{_cache_key(req.prompt, req.duration, req.model, req.constraints, segments)}.npz"
+        continue_from = (
+            {"npz_sha256": hashlib.sha256(req.continue_npz.encode("ascii")).hexdigest(),
+             "frames": req.continue_frames}
+            if req.continue_npz else None
+        )
+        out_path = OUTPUT_DIR / f"{_cache_key(req.prompt, req.duration, req.model, req.constraints, segments, continue_from)}.npz"
 
         if not req.force and out_path.exists():
             data = np.load(out_path)

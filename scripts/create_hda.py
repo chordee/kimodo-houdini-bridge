@@ -140,7 +140,7 @@ _cook()
 """
 
 _GENERATE_CB = r"""
-import json, threading, time, requests, hou
+import base64, json, os, threading, time, requests, hou
 import numpy as np
 
 node         = kwargs["node"]
@@ -169,6 +169,22 @@ try:
     if total_duration > 30.0:
         raise ValueError("The total duration of all prompts is limited to 30 s (now %g s)." % total_duration)
 
+    # Continue the clip in NPZ Path: keep its first frames, generate the prompts
+    # after them. The result is a new NPZ; the source file is not changed.
+    continue_npz, keep = None, 0
+    if node.parm("continue_on").eval():
+        if not _ardy:
+            raise ValueError("Continue From NPZ needs an ARDY model.")
+        src = node.parm("npz_path").eval()
+        if not src or not os.path.isfile(src):
+            raise ValueError("Continue From NPZ needs an existing clip in NPZ Path.")
+        clip_len = len(np.load(src)["root_positions"])
+        keep = node.parm("continue_frame").eval() or clip_len
+        if not 1 <= keep <= clip_len:
+            raise ValueError("Continue at Frame must be between 1 and %d, the clip length." % clip_len)
+        with open(src, "rb") as fh:
+            continue_npz = base64.b64encode(fh.read()).decode("ascii")
+
     # Optional Kimodo constraints: the inline JSON wins; otherwise read the file.
     raw = node.parm("constraints_json").eval().strip()
     if not raw:
@@ -195,9 +211,10 @@ try:
                 if min(frames) < 0:
                     raise ValueError("Waypoint `frame` values must be >= 1 (Houdini frame numbers).")
             elif len(pts) > 1:
-                # SOMA models run at 30 fps: num_frames = int(duration * 30)
+                # SOMA models run at 30 fps: num_frames = int(duration * 30). When
+                # continuing, spread the path over the new frames only.
                 T = max(2, int(total_duration * 30))
-                frames = [int(round(i * (T - 1) / (len(pts) - 1))) for i in range(len(pts))]
+                frames = [keep + int(round(i * (T - 1) / (len(pts) - 1))) for i in range(len(pts))]
             else:
                 frames = [0]
             # dedup by frame (keep first), sort by frame
@@ -279,6 +296,8 @@ try:
             # entries stay as before.
             "segments":    [{"prompt": p, "duration": d} for p, d in timeline]
                            if len(timeline) > 1 else None,
+            "continue_npz":    continue_npz,
+            "continue_frames": keep or None,
         },
         timeout=30,
     )
@@ -590,6 +609,19 @@ def build_hda(node_name, description, hda_path, generate_cb, skin_sections=None)
     extra_prompts.setHelp("Prompts that play after the first one, in order. Total of all "
                           "prompts: up to 30 s. Constraint frames count over the whole timeline.")
     ptg.append(extra_prompts)
+    ptg.append(hou.ToggleParmTemplate(
+        "continue_on", "Continue From NPZ",
+        default_value=False,
+        help="Keep the start of the clip in NPZ Path and generate the prompts after it "
+             "(ARDY models). The result is a new NPZ; the source file is not changed.",
+    ))
+    ptg.append(hou.IntParmTemplate(
+        "continue_frame", "Continue at Frame", 1,
+        default_value=(0,), min=0, max=900,
+        tags={"disablewhen": "{ continue_on == 0 }"},
+        help="Last frame of the source clip to keep (Houdini frame number). 0 keeps the "
+             "whole clip, so the prompts extend it.",
+    ))
     ptg.append(hou.MenuParmTemplate(
         "model", "Model",
         ("Kimodo-SOMA-RP-v1.2", "Kimodo-SOMA-RP-v1.1", "Kimodo-SOMA-SEED-v1.1", "Kimodo-SOMA-RP-v1",

@@ -62,7 +62,7 @@ normal use:
 | Pose Constraint | `Full-Body` | How to use a posed skeleton on input 1: `Full-Body` (whole skeleton) or `End-Effector`. See [Pose constraints](#pose-constraints-input-1). |
 | Left/Right Hand/Foot | Right Hand | For `End-Effector`: which joints to pin (the rest of the body stays free). |
 | **Create Pose Rig** | — | Drops an independent A-pose rig (+ Rig Pose) into the network and wires it to input 1, ready to pose. |
-| Pose Keyframes | _(empty)_ | Frames to sample input 1 at, e.g. `0 45 89`. Empty = no pose constraint. |
+| Pose Keyframes | _(empty)_ | Houdini frames to sample input 1 at, e.g. `1 46 90`. Empty = no pose constraint. |
 | **Generate** | — | Submits the prompt to `<API Server URL>/generate` and returns immediately with a job ID. A background thread polls for progress, so Houdini stays responsive. When done, the NPZ is downloaded to **Download Dir**, **NPZ Path** is set, and the node recooks. |
 | **Cancel** | — | Cancels the job. A resident server can't interrupt an already-running generation — Cancel stops a queued job or discards the result. |
 | Status | _(read-only)_ | Live job state: `Queued`, `Running... (Ns)`, `Downloading...`, `Done (Ns)`, `Failed`, `Cancelled`. |
@@ -142,6 +142,9 @@ waypoint set (`frame_indices` + `[x, z]` pairs):
 [{"type": "root2d", "frame_indices": [0, 90], "smooth_root_2d": [[0, 0], [2, 1]]}]
 ```
 
+JSON `frame_indices` are Kimodo's 0-based frame indices: index `i` plays on Houdini
+frame `i + 1`. The geometry and pose inputs below take Houdini frame numbers instead.
+
 Other types (`fullbody`, `left-hand`/`right-hand`/`left-foot`/`right-foot`) also need
 per-joint rotations; author them in the Kimodo demo and export the JSON. Constraints are
 part of the cache key, so a new constraint set triggers a fresh generation.
@@ -150,7 +153,7 @@ part of the cache key, so a new constraint set triggers a fresh generation.
 geometry to the node's optional input. Each point's world XZ becomes a `smooth_root_2d`
 target (Houdini XZ maps 1:1 to Kimodo's space — you can trace over the node's own output
 trajectory). Points carrying an integer `frame` point attribute become **sparse waypoints**
-at those frames (you control the timing); otherwise the points, in order (e.g. a resampled
+at those Houdini frames (you control the timing); otherwise the points, in order (e.g. a resampled
 polyline), are spread evenly across the clip as a **denser path**. The geometry-derived
 `root2d` is appended to any JSON constraints above.
 
@@ -163,7 +166,7 @@ writing the per-joint JSON by hand:
    source + a KineFX **Rig Pose**) into the network and wires it into the node's
    **input 1** — nothing is wired from this node's own outputs, so there's no loop.
 2. Pose / keyframe that rig (on the Rig Pose) to define the poses you want to pin.
-3. Set **Pose Keyframes** to the frames to sample (e.g. `0 45 89`) and choose **Pose
+3. Set **Pose Keyframes** to the Houdini frames to sample (e.g. `1 46 90`) and choose **Pose
    Constraint** = Full-Body or End-Effector (for the latter, toggle which Hand/Foot to
    pin — the rest of the body stays free).
 

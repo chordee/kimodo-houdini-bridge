@@ -58,7 +58,7 @@ input 2 = **Animated Pose**(輸出 0)。mesh 會跟著動畫變形,rest 時回�
 | Pose Constraint | `Full-Body` | input 1 的擺好骨架要怎麼用:`Full-Body`(整副)或 `End-Effector`。見 [Pose 約束](#pose-約束input-1)。 |
 | Left/Right Hand/Foot | Right Hand | `End-Effector` 時:要釘住哪些關節(其餘身體保持自由)。 |
 | **Create Pose Rig** | — | 在網路裡丟一個獨立 A-pose rig(+ Rig Pose)並接到 input 1,可直接擺。 |
-| Pose Keyframes | _(空)_ | 要取樣 input 1 的幀,例如 `0 45 89`。空 = 無 pose 約束。 |
+| Pose Keyframes | _(空)_ | 要取樣 input 1 的 Houdini 幀號,例如 `1 46 90`。空 = 無 pose 約束。 |
 | **Generate** | — | 送 prompt 到 `<API Server URL>/generate` 並立即返回 job ID。背景執行緒輪詢進度,Houdini 不凍結。完成後 NPZ 下載到 **Download Dir**、設定 **NPZ Path**、節點重新 cook。 |
 | **Cancel** | — | 取消工作。常駐伺服器無法中斷執行中的生成——Cancel 只停掉排隊中的工作或丟棄結果。 |
 | Status | _(唯讀)_ | 即時狀態:`Queued`、`Running... (N秒)`、`Downloading...`、`Done (N秒)`、`Failed`、`Cancelled`。 |
@@ -127,12 +127,15 @@ end-effector(手/腳)目標。提供一個 JSON **constraint dict 列表**,每�
 [{"type": "root2d", "frame_indices": [0, 90], "smooth_root_2d": [[0, 0], [2, 1]]}]
 ```
 
+JSON 的 `frame_indices` 是 Kimodo 從 0 起算的幀索引:索引 `i` 播放在 Houdini 第 `i + 1` 幀。
+下方的幾何與 pose 輸入則改用 Houdini 幀號。
+
 其他類型(`fullbody`、`left-hand`/`right-hand`/`left-foot`/`right-foot`)另需各關節旋轉;
 建議在 Kimodo demo 內授權後匯出 JSON。constraints 也納入快取鍵,新的 constraint 會觸發重新生成。
 
 **用幾何授權 `root2d`(input 0):** 不想寫 JSON 時,可把幾何接到節點的選用輸入。每個點的
 世界 XZ 會變成一個 `smooth_root_2d` 目標(Houdini XZ 與 Kimodo 空間 1:1 對應 —— 可直接描節點
-自己輸出的軌跡)。點上若帶整數 `frame` 屬性 → 變成那些幀的**稀疏 waypoint**(由你控制時機);
+自己輸出的軌跡)。點上若帶整數 `frame` 屬性 → 變成那些 Houdini 幀的**稀疏 waypoint**(由你控制時機);
 否則點依序(例如重取樣後的 polyline)均勻分布到整段片段,當成**較密的路徑**。由幾何產生的
 `root2d` 會接在上面的 JSON constraints 之後。
 
@@ -144,7 +147,7 @@ end-effector(手/腳)目標。提供一個 JSON **constraint dict 列表**,每�
    來源 + 一個 KineFX **Rig Pose**),並自動接到節點的 **input 1** —— 完全不從本節點的輸出
    牽線,所以沒有迴圈。
 2. 在那個 Rig Pose 上擺姿勢 / 打 keyframe,定義想釘住的 pose。
-3. 在 **Pose Keyframes** 填要取樣的幀(例如 `0 45 89`),並選 **Pose Constraint** =
+3. 在 **Pose Keyframes** 填要取樣的 Houdini 幀號(例如 `1 46 90`),並選 **Pose Constraint** =
    Full-Body 或 End-Effector(後者再勾要釘的 Hand/Foot,其餘身體保持自由)。
 
 每個 keyframe 會讀擺好骨架各關節的世界位置與旋轉,送到 server,由它直接建

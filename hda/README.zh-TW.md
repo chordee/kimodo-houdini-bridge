@@ -229,3 +229,7 @@ Houdini:**Assets → Install Asset Library…** → 選 `hda/kimodo_motion.hda/`
 
 更新 repo **之前**請先存檔並關閉 Houdini,更新後再重新開啟場景。若版本之間的選單順序有變動,
 在場景開啟時重新載入 HDA,可能會讓既有節點的 **Model** 變成別的模型;重新開啟已存檔的場景則會保留各節點原本的選擇。
+
+**Pose Keyframes** 與路徑點的 `frame` 屬性改用 Houdini 幀號之前建立的場景,需要手動修改,重新開啟場景並不會自動轉換:
+把每個 Pose Keyframes 值與每個路徑點的 `frame` 值各加 1(`0 45 89` 改成 `1 46 90`)。JSON 的 `frame_indices`
+不用改,它們仍是 Kimodo 從 0 起算的索引。

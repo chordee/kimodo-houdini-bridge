@@ -257,3 +257,9 @@ Save your scene and close Houdini **before** updating the repo, then reopen the
 scene. Reloading the HDA while a scene is open can switch existing nodes to a
 different **Model** when the menu order has changed between versions; reopening a
 saved scene keeps each node's choice.
+
+Scenes made before **Pose Keyframes** and the waypoint `frame` attribute switched to
+Houdini frame numbers need a manual change, because reopening the scene does not convert
+them: add 1 to each Pose Keyframes value and each waypoint `frame` value (`0 45 89`
+becomes `1 46 90`). Leave JSON `frame_indices` unchanged; they are still Kimodo's
+0-based indices.

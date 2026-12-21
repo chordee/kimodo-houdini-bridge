@@ -119,9 +119,9 @@ Kimodo 與 ARDY 兩個模型同時常駐共用了 2.2 GB VRAM。每個 api 容�
 
 ```bash
 # Linux / macOS
-$HFS/bin/hython -m pip install requests scipy numpy
+$HFS/bin/hython -m pip install requests numpy
 # Windows（請依你的 Houdini 路徑調整 HFS）
-"C:\Program Files\Side Effects Software\Houdini 21.0.xxx\bin\hython.exe" -m pip install requests scipy numpy
+"C:\Program Files\Side Effects Software\Houdini 21.0.xxx\bin\hython.exe" -m pip install requests numpy
 ```
 
 ## 7. 安裝與使用 HDA

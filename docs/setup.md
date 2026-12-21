@@ -130,9 +130,9 @@ container used about 1.6 GB of RAM, on top of the text encoder's 14 GB.
 
 ```bash
 # Linux / macOS
-$HFS/bin/hython -m pip install requests scipy numpy
+$HFS/bin/hython -m pip install requests numpy
 # Windows (adjust the HFS path)
-"C:\Program Files\Side Effects Software\Houdini 21.0.xxx\bin\hython.exe" -m pip install requests scipy numpy
+"C:\Program Files\Side Effects Software\Houdini 21.0.xxx\bin\hython.exe" -m pip install requests numpy
 ```
 
 ## 7. Install & use the HDA

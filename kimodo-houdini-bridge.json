@@ -2,7 +2,12 @@
     "env": [
         {
             "KIMODO_BRIDGE_ROOT": "/path/to/kimodo-houdini-bridge"
+        },
+        {
+            "HOUDINI_OTLSCAN_PATH": {
+                "value": "$KIMODO_BRIDGE_ROOT/hda",
+                "method": "append"
+            }
         }
-    ],
-    "hpath": "$KIMODO_BRIDGE_ROOT/hda"
+    ]
 }

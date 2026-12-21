@@ -155,6 +155,21 @@ JSON 的 `frame_indices` 是 Kimodo 從 0 起算的幀索引:索引 `i` 播放�
 節點自身的前向變換反推回去,所以 rig **必須是 Create Pose Rig 產生的那一副**(它載入同一副
 A-pose、帶著預期的旋轉慣例);任意 rig 無法正確轉換。
 
+### 非 30 fps 的場景
+
+Kimodo 以 30 fps 生成,節點則是一個 Houdini 幀播一個片段幀,所以在 24 fps 場景會慢 25%。
+要以正確速度播放,在 Animated Pose 輸出後面接一個 **Retime** SOP:
+
+| 參數 | 值 |
+| --- | --- |
+| Evaluation Mode | Speed(預設) |
+| Speed | `30/$FPS` |
+| Input Range 結束幀 | 片段總幀數,例如 5 秒為 `150` |
+| Output Range 結束幀 | 超過場景的結束幀 |
+
+Input Range 預設只到第 100 幀,之後動作會停住,所以要設成片段長度。Retime 會在片段幀之間補間;
+Time Warp 也能用,但會逐格跳動。
+
 ### 快取
 
 伺服器以 `prompt + duration + model + constraints` 的 SHA-256 雜湊為鍵快取。相同設定再跑會

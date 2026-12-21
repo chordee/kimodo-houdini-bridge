@@ -176,6 +176,23 @@ directly (the same path Kimodo's demo uses). The conversion inverts the node's o
 transform, so the rig **must be one Create Pose Rig produced** (it loads the same A-pose in
 the expected rotation convention); an arbitrary rig won't convert correctly.
 
+### Scenes not at 30 fps
+
+Kimodo generates at 30 fps, and the node plays one clip frame per Houdini frame, so in a
+24 fps scene a clip plays 25% slow. To play it at the right speed, append a **Retime** SOP
+to the Animated Pose output:
+
+| Parameter | Value |
+| --- | --- |
+| Evaluation Mode | Speed (default) |
+| Speed | `30/$FPS` |
+| Input Range end | The clip's frame count, e.g. `150` for 5 s |
+| Output Range end | Past the end of your scene range |
+
+The default Input Range ends at frame 100, after which the motion holds, so set it to the
+clip length. Retime interpolates between clip frames. Time Warp also works but steps from
+one clip frame to the next.
+
 ### Caching
 
 The server caches results by a SHA-256 hash of `prompt + duration + model + constraints`.

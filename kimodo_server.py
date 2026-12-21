@@ -393,8 +393,12 @@ def _infer_ardy(req: "GenerateRequest", out_path: pathlib.Path) -> None:
     seg_ends = np.cumsum(seg_frames)
     total = keep + int(seg_ends[-1])
 
-    # Constraint frames count over the whole result; ARDY never constrains history.
-    constraint_lst = _build_constraints(req.constraints, model)
+    # Constraint frames count over the whole result. Only generated frames take
+    # constraints, so drop any on kept frames or past the end (the second crop_move
+    # moves the frames back to result numbering).
+    constraint_lst = [c.crop_move(keep, total).crop_move(-keep, total)
+                      for c in _build_constraints(req.constraints, model)]
+    constraint_lst = [c for c in constraint_lst if len(c.frame_indices) > 0]
     cond_len = total + hz
     observed_motion, motion_mask = None, None
     if constraint_lst:
@@ -470,9 +474,9 @@ def _infer_ardy(req: "GenerateRequest", out_path: pathlib.Path) -> None:
             output = rep.inverse(motion, is_normalized=True)
 
     # Post-process only the generated frames; kept frames stay as they were.
+    # When continuing, output starts one frame early, at the last kept frame.
     first = keep - 1 if keep else 0
-    new_constraints = [c.crop_move(first, total) for c in constraint_lst] if keep else constraint_lst
-    new_constraints = [c for c in new_constraints if len(c.frame_indices) > 0]
+    new_constraints = [c.crop_move(first, total) for c in constraint_lst]
     output.update(post_process_motion(
         output["local_rot_mats"], output["root_positions"], output["foot_contacts"],
         model.skeleton, constraint_lst=new_constraints or None,
@@ -571,6 +575,10 @@ def _cache_key(prompt: str, duration: float, model: str, constraints=None, segme
         key["segments"] = segments
     if continue_from:
         key["continue_from"] = continue_from
+    # The backends share OUTPUT_DIR and a model alias such as the default "soma-rp",
+    # so keep their keys apart; Kimodo keys are unchanged.
+    if BACKEND != "kimodo":
+        key["backend"] = BACKEND
     payload = json.dumps(key, sort_keys=True)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
@@ -600,8 +608,9 @@ def download_job(job_id: str) -> FileResponse:
 @app.post("/generate", status_code=202)
 async def generate(req: GenerateRequest) -> JobStatus:
     durations = [d for _, d in _timeline(req)]
-    if not all(0 < d <= MAX_SEGMENT for d in durations):
-        raise HTTPException(422, f"each prompt's duration must be in (0, {MAX_SEGMENT:g}] s for the {BACKEND} backend.")
+    # Both backends run at 30 fps; a shorter prompt would get 0 frames.
+    if not all(1 / 30 <= d <= MAX_SEGMENT for d in durations):
+        raise HTTPException(422, f"each prompt's duration must be in [1/30, {MAX_SEGMENT:g}] s for the {BACKEND} backend.")
     if sum(durations) > MAX_TOTAL:
         raise HTTPException(422, f"total duration must be at most {MAX_TOTAL:g} s.")
     job_id = uuid.uuid4().hex

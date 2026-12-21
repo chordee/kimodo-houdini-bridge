@@ -19,7 +19,7 @@ The numbers below come from a few single runs on one machine (see
 | Prompt timeline | Native multi-prompt, 5-frame blend between prompts | Prompt changes snap to 2 s windows and take time to show |
 | Constraints | root path, full-body, end-effector | Same types and HDA workflow |
 | Continue an existing clip | Pins the new part's first 5 frames to the kept ones | Uses the kept frames as history; smoother seam in tests |
-| Output | SOMA77 NPZ at 30 fps | Same, plus `fps` and `text` keys |
+| Output | SOMA77 NPZ at 30 fps | Same, plus an `fps` key |
 | Model choices in the menu | 4 (v1.2, v1.1, SEED v1.1, v1) | 1 |
 | Weights | 1.1 GB | 0.73 GB |
 | Setup | `api` service | Extra repo clone, image build and `--profile ardy` |

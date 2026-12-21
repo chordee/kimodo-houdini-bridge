@@ -164,8 +164,8 @@ try:
     if any(d > max_segment for _, d in timeline):
         raise ValueError("Each prompt's duration is limited to %g s for %s models."
                          % (max_segment, "ARDY" if _ardy else "Kimodo"))
-    if any(d <= 0 for _, d in timeline):
-        raise ValueError("Every prompt needs a duration above 0 s.")
+    if any(d < 1 / 30 for _, d in timeline):
+        raise ValueError("Every prompt needs at least one frame (1/30 s).")
     if total_duration > 30.0:
         raise ValueError("The total duration of all prompts is limited to 30 s (now %g s)." % total_duration)
 
@@ -209,9 +209,10 @@ try:
                 if min(frames) < 0:
                     raise ValueError("Waypoint `frame` values must be >= 1 (Houdini frame numbers).")
             elif len(pts) > 1:
-                # SOMA models run at 30 fps: num_frames = int(duration * 30). When
-                # continuing, spread the path over the new frames only.
-                T = max(2, int(total_duration * 30))
+                # SOMA models run at 30 fps and the server rounds each prompt down to
+                # whole frames: int(duration * 30). When continuing, spread the path
+                # over the new frames only.
+                T = max(2, sum(int(d * 30) for _, d in timeline))
                 frames = [keep + int(round(i * (T - 1) / (len(pts) - 1))) for i in range(len(pts))]
             else:
                 frames = [0]

@@ -58,8 +58,8 @@ Additional Prompts:
     more time than Kimodo prompts.
 
 Continue From NPZ / Continue at Frame:
-    Build on the clip in __NPZ Path__ instead of starting from scratch (ARDY
-    models only). Frames 1 to __Continue at Frame__ are kept unchanged and the
+    Build on the clip in __NPZ Path__ instead of starting from scratch. Frames
+    1 to __Continue at Frame__ are kept unchanged and the
     prompts are generated after them; `0` keeps the whole clip, so the prompts
     extend it. The result is a new NPZ; the source file is not changed.
     Constraint frames count over the result, and the kept frames cannot be

@@ -143,15 +143,89 @@ def _infer_resident(req: "GenerateRequest", out_path: pathlib.Path) -> None:
         _infer_kimodo(req, out_path)
 
 
+# Frames Kimodo's multi-prompt mode pins at the start of each new segment.
+KIMODO_TRANSITION_FRAMES = 5
+
+
+def _kimodo_continue_constraints(req: "GenerateRequest", prefix: dict, model):
+    """Constraints and start pose for continuing `prefix` with Kimodo.
+
+    Kimodo has no history input. Its multi-prompt mode joins segments by pinning
+    the first frames of the next segment to the last frames of the previous one,
+    with the root moved to the origin and the start heading taken from those
+    frames. Do the same: the new clip opens on the last KIMODO_TRANSITION_FRAMES
+    kept frames, and the requested constraints are moved into the new clip's
+    frames and space. Returns (constraint dicts, start heading, root offset, frames
+    the new clip shares with the kept ones).
+    """
+    import torch
+    from kimodo.motion_rep.feature_utils import compute_heading_angle
+
+    for key in ("posed_joints", "global_rot_mats"):
+        if key not in prefix:
+            raise ValueError(f"Continuing with Kimodo needs {key!r} in the NPZ.")
+    keep = len(prefix["root_positions"])
+    k = min(KIMODO_TRANSITION_FRAMES, keep)
+    t0 = keep - k                                   # result frame of the new clip's frame 0
+    smooth = prefix.get("smooth_root_pos", prefix["root_positions"])[:, [0, 2]]
+    r0 = smooth[t0].astype(np.float64)
+    skel77 = getattr(model.skeleton, "somaskel77", model.skeleton)
+    pj = torch.tensor(prefix["posed_joints"][None, t0:t0 + 1], dtype=torch.float32)
+    heading = float(compute_heading_angle(pj, skel77)[0, 0])
+
+    def moved_positions(pos):
+        pos = np.array(pos, dtype=np.float64)
+        pos[..., 0] -= r0[0]
+        pos[..., 2] -= r0[1]
+        return pos.tolist()
+
+    out = []
+    for c in req.constraints or []:
+        t = c.get("type")
+        if t not in ("root2d", "fullbody-global", "ee-global"):
+            raise ValueError(f"Continuing with Kimodo supports root2d, fullbody-global and ee-global "
+                             f"constraints, not {t!r}.")
+        frames = [f for f in c["frame_indices"] if f >= keep]   # the kept frames are not constrained
+        if not frames:
+            continue
+        pick = [i for i, f in enumerate(c["frame_indices"]) if f >= keep]
+        c2 = dict(c, frame_indices=[f - t0 for f in frames])
+        if c.get("smooth_root_2d"):
+            c2["smooth_root_2d"] = (np.array(c["smooth_root_2d"], dtype=np.float64)[pick] - r0).tolist()
+        if t != "root2d":
+            c2["global_joints_positions"] = moved_positions(np.array(c["global_joints_positions"])[pick])
+            c2["global_joints_rots"] = np.array(c["global_joints_rots"])[pick].tolist()
+        out.append(c2)
+
+    pin = {
+        "frame_indices": list(range(k)),
+        "global_joints_positions": moved_positions(prefix["posed_joints"][t0:keep]),
+        "global_joints_rots": prefix["global_rot_mats"][t0:keep].tolist(),
+        "smooth_root_2d": (smooth[t0:keep] - r0).tolist(),
+    }
+    out.append(dict(pin, type="fullbody-global"))
+    # A separate end-effector set keeps hand and foot rotations, as Kimodo does.
+    out.append(dict(pin, type="ee-global", joint_names=["LeftHand", "RightHand", "LeftFoot", "RightFoot"]))
+    return out, heading, r0, k
+
+
 def _infer_kimodo(req: "GenerateRequest", out_path: pathlib.Path) -> None:
-    """Mirrors kimodo/scripts/generate.py main()."""
+    """Mirrors kimodo/scripts/generate.py main(). With continue_npz, the new clip
+    opens on the kept frames (see _kimodo_continue_constraints)."""
+    import torch
     from kimodo.exports.motion_io import save_kimodo_npz
 
     model = _ensure_model(req.model)
     timeline = _timeline(req)
     texts = [p for p, _ in timeline]
     num_frames = [int(float(d) * model.fps) for _, d in timeline]
-    constraint_lst = _build_constraints(req.constraints, model)
+    prefix = _load_continue_npz(req)
+    heading, r0, shared = None, None, 0
+    constraints = req.constraints
+    if prefix:
+        constraints, heading, r0, shared = _kimodo_continue_constraints(req, prefix, model)
+        num_frames[0] += shared
+    constraint_lst = _build_constraints(constraints, model)
 
     # Multi-prompt mode crops every constraint to each segment, and Kimodo at
     # e1c219c crashes on a crop with no frames left (nv-tlabs/kimodo#57). An empty
@@ -176,6 +250,7 @@ def _infer_kimodo(req: "GenerateRequest", out_path: pathlib.Path) -> None:
             num_transition_frames=5,
             post_processing=True,
             constraint_lst=constraint_lst,
+            first_heading_angle=None if heading is None else torch.tensor([heading]),
             return_numpy=True,
         )
     finally:
@@ -185,6 +260,16 @@ def _infer_kimodo(req: "GenerateRequest", out_path: pathlib.Path) -> None:
         k: (v[0] if hasattr(v, "shape") and len(v.shape) > 0 and v.shape[0] == n else v)
         for k, v in output.items()
     }
+    if prefix:
+        # Drop the frames that repeat the kept ones, move the rest back to where the
+        # kept clip ends, and append them to it.
+        for key in ("posed_joints", "root_positions", "smooth_root_pos"):
+            if key in single:
+                single[key] = single[key].copy()
+                single[key][..., 0] += r0[0]
+                single[key][..., 2] += r0[1]
+        single = {k: np.concatenate([prefix[k].astype(v.dtype), v[shared:]])
+                  for k, v in single.items() if k in prefix}
     save_kimodo_npz(str(out_path), single)
 
 
@@ -396,7 +481,7 @@ class GenerateRequest(BaseModel):
     # Prompt timeline: when given, these segments play in order and replace
     # prompt/duration. Constraint frame indices count over the whole timeline.
     segments: Optional[list[Segment]] = None
-    # Continue an existing clip (ARDY only): a base64 SOMA77 NPZ and how many of its
+    # Continue an existing clip: a base64 SOMA77 NPZ and how many of its
     # frames to keep. The result is those frames followed by the generated ones, and
     # constraint frame indices count over the result.
     continue_npz: Optional[str] = None
@@ -481,8 +566,6 @@ async def generate(req: GenerateRequest) -> JobStatus:
         raise HTTPException(422, f"each prompt's duration must be in (0, {MAX_SEGMENT:g}] s for the {BACKEND} backend.")
     if sum(durations) > MAX_TOTAL:
         raise HTTPException(422, f"total duration must be at most {MAX_TOTAL:g} s.")
-    if req.continue_npz and BACKEND != "ardy":
-        raise HTTPException(422, "continuing an existing clip needs an ARDY model.")
     job_id = uuid.uuid4().hex
     _jobs[job_id] = {"status": "queued", "started_at": _time.monotonic(), "prompt": req.prompt}
     asyncio.create_task(_run_job(job_id, req))

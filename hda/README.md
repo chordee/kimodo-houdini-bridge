@@ -57,7 +57,7 @@ normal use:
 | Prompt | `a person walks forward` | Natural language description of the motion. Be specific about body part, direction, speed and style. |
 | Duration (s) | `3.0` | Length of the clip in seconds: up to 10 s for Kimodo models (Kimodo's per-prompt limit), up to 30 s for ARDY. In 30 s ARDY tests, walking sometimes stopped part way and an energetic dance calmed down after about 10 s, so a single prompt can lose energy over a long clip; see [Kimodo vs ARDY](../docs/kimodo-vs-ardy.md#length). At 30 fps, 3 s = 90 frames. With **Additional Prompts**, this is the length of the first prompt only. |
 | Additional Prompts | _(none)_ | More prompts that play after the first one, each with its own duration. See [Prompt timeline](#prompt-timeline-optional). |
-| Continue From NPZ | off | Keep the start of the clip in **NPZ Path** and generate the prompts after it. ARDY models only. See [Continuing a clip](#continuing-a-clip-optional-ardy). |
+| Continue From NPZ | off | Keep the start of the clip in **NPZ Path** and generate the prompts after it. See [Continuing a clip](#continuing-a-clip-optional). |
 | Continue at Frame | `0` | Last frame of the source clip to keep, as a Houdini frame number. `0` keeps the whole clip, so the prompts extend it. |
 | Model | `Kimodo-SOMA-RP-v1.2` | Kimodo model variant, named by training data: `RP` = Bones Rigplay 1 (700 h mocap, recommended); `SEED` = BONES-SEED (288 h public subset, mainly for benchmark comparison). `ARDY-SOMA-RP-30FPS-Horizon60` is NVIDIA's ARDY model on the same skeleton; it runs on the ARDY server (see [Setup Guide](../docs/setup.md#5b-optional-the-ardy-backend)) and takes the same constraints. |
 | Force Regenerate | `off` | Bypass the server cache and re-run inference even if a matching clip exists. |
@@ -143,12 +143,12 @@ on the floor" for 4 s.
   jumped and ARDY jumped when given the same prompt alone. Give ARDY prompts more time
   than Kimodo prompts.
 
-### Continuing a clip (optional, ARDY)
+### Continuing a clip (optional)
 
 Turn on **Continue From NPZ** to build on the clip in **NPZ Path** instead of starting
 from scratch, for example to extend a clip you like, or to keep its first 3 s and redo
-the rest. It needs an ARDY model. The source can be any SOMA77 clip with
-`local_rot_mats` and `root_positions`, including one Kimodo generated.
+the rest. Both backends can continue any SOMA77 clip this node made, from either
+backend.
 
 - Frames 1 to **Continue at Frame** of the source are kept unchanged, and the prompts
   (**Prompt**, **Duration** and **Additional Prompts**) are generated after them. `0`
@@ -156,10 +156,15 @@ the rest. It needs an ARDY model. The source can be any SOMA77 clip with
 - The result is a new NPZ that **NPZ Path** switches to; the source file is not changed.
 - Constraint frames count over the result. The kept frames cannot be constrained, and
   a root path without a `frame` attribute is spread over the new frames only.
-- The kept frames seed ARDY's history, so the new motion continues from them. The seam
-  shows as a one-frame change in speed rather than a jump in position: in tests the
-  joint acceleration at the seam was 10 to 11 m/s², the largest in each clip, against
-  about 7 m/s² at the 95th percentile of the rest.
+- **ARDY** uses the kept frames as its motion history. In tests the seam showed as a
+  one-frame change in speed rather than a jump in position: joint acceleration at the
+  seam was 10 to 11 m/s², the largest in each clip, against about 7 m/s² at the 95th
+  percentile of the rest.
+- **Kimodo** has no history input. It starts the new part on the last 5 kept frames,
+  the way it joins the prompts of a timeline. In tests the seam was smoother than
+  ARDY's: 2.4 and 5.5 m/s² in two clips. With Kimodo, the constraints can only be the
+  ones this node builds (root path, Pose Keyframes and the `fullbody-global` and
+  `ee-global` JSON types), and the first prompt can run 5 frames past 10 s.
 
 ### Constraints (optional)
 

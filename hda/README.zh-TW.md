@@ -53,7 +53,7 @@ input 2 = **Animated Pose**(輸出 0)。mesh 會跟著動畫變形,rest 時回�
 | Prompt | `a person walks forward` | 動作的自然語言描述。越具體(部位、方向、速度、風格)越好。 |
 | Duration (s) | `3.0` | 片段長度(秒):Kimodo 模型上限 10 秒(Kimodo 單一提示的上限),ARDY 上限 30 秒。在 30 秒的 ARDY 測試中,走路有時會中途停下,激烈的舞蹈也在約 10 秒後就平緩下來,所以單一提示在長片段中可能逐漸失去力道;見 [Kimodo vs ARDY](../docs/kimodo-vs-ardy.md#length)。30 fps 下 3 秒 = 90 幀。使用 **Additional Prompts** 時,這裡只代表第一個提示的長度。 |
 | Additional Prompts | _(無)_ | 接在第一個提示之後依序播放的其他提示,各自有自己的長度。見[提示時間軸](#提示時間軸選用)。 |
-| Continue From NPZ | 關 | 保留 **NPZ Path** 片段的開頭,在它之後生成提示的內容。只支援 ARDY 模型。見[接續既有片段](#接續既有片段選用ardy)。 |
+| Continue From NPZ | 關 | 保留 **NPZ Path** 片段的開頭,在它之後生成提示的內容。見[接續既有片段](#接續既有片段選用)。 |
 | Continue at Frame | `0` | 要保留到來源片段的哪一幀(Houdini 幀號)。`0` 代表保留整段,也就是在片段後面接著延長。 |
 | Model | `Kimodo-SOMA-RP-v1.2` | Kimodo 模型變體,以訓練資料命名:`RP` = Bones Rigplay 1(700 小時動捕,建議使用);`SEED` = BONES-SEED(288 小時公開子集,主要用於 benchmark 比較)。`ARDY-SOMA-RP-30FPS-Horizon60` 是 NVIDIA 的 ARDY 模型,使用相同骨架,跑在 ARDY 伺服器上(見[安裝指南](../docs/setup.zh-TW.md#5b-選用ardy-後端)),約束用法相同。 |
 | Force Regenerate | 關閉 | 繞過伺服器快取,即使有相同片段也強制重算。 |
@@ -125,18 +125,20 @@ Kimodo 內部表示,未經 SOMA77 展開——同樣讀得進來,見下方說明
   ARDY 切換也需要時間:在上面的走路、跳、坐下例子中,ARDY 跑 3 次只跳了 1 次,而 Kimodo 有跳,
   ARDY 單獨使用同一個提示時也會跳。請給 ARDY 的提示比 Kimodo 更長的時間。
 
-### 接續既有片段(選用,ARDY)
+### 接續既有片段(選用)
 
 打開 **Continue From NPZ**,就會以 **NPZ Path** 的片段為基礎,而不是從頭生成。例如延長一段滿意的片段,
-或保留前 3 秒、重新生成後面的部分。需要 ARDY 模型。來源可以是任何含 `local_rot_mats` 與
-`root_positions` 的 SOMA77 片段,包括 Kimodo 生成的片段。
+或保留前 3 秒、重新生成後面的部分。兩個後端都能接續本節點產生的任何 SOMA77 片段,不論它來自哪個後端。
 
 - 來源的第 1 幀到 **Continue at Frame** 會原封不動保留,提示(**Prompt**、**Duration** 與
   **Additional Prompts**)的內容接在後面生成。`0` 代表保留整段。至少要保留 4 幀。
 - 結果是一個新的 NPZ,**NPZ Path** 會改指向它;來源檔案不會被修改。
 - 約束的幀號以結果計算。保留的幀不能加約束;沒有 `frame` 屬性的根路徑只會分布在新生成的幀上。
-- 保留的幀會作為 ARDY 的歷史,新動作會從它們接續下去。接縫處是速度在一幀內的變化,不是位置跳動:
-  測試中接縫的關節加速度是 10 到 11 m/s²,是各片段中最大的,其餘部分的第 95 百分位約 7 m/s²。
+- **ARDY** 會把保留的幀當作動作歷史。測試中接縫處是速度在一幀內的變化,不是位置跳動:接縫的關節加速度是
+  10 到 11 m/s²,是各片段中最大的,其餘部分的第 95 百分位約 7 m/s²。
+- **Kimodo** 沒有歷史輸入。它會讓新的部分從最後 5 個保留幀開始,做法跟它接續時間軸各段提示相同。
+  測試中接縫比 ARDY 平順:兩段片段分別是 2.4 和 5.5 m/s²。用 Kimodo 接續時,約束只能是本節點產生的類型
+  (根路徑、Pose Keyframes,以及 JSON 的 `fullbody-global` 和 `ee-global`),而且第一個提示可以比 10 秒多 5 幀。
 
 ### Constraints（選用）
 

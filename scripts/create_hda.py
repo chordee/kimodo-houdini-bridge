@@ -173,8 +173,6 @@ try:
     # after them. The result is a new NPZ; the source file is not changed.
     continue_npz, keep = None, 0
     if node.parm("continue_on").eval():
-        if not _ardy:
-            raise ValueError("Continue From NPZ needs an ARDY model.")
         src = node.parm("npz_path").eval()
         if not src or not os.path.isfile(src):
             raise ValueError("Continue From NPZ needs an existing clip in NPZ Path.")
@@ -612,8 +610,8 @@ def build_hda(node_name, description, hda_path, generate_cb, skin_sections=None)
     ptg.append(hou.ToggleParmTemplate(
         "continue_on", "Continue From NPZ",
         default_value=False,
-        help="Keep the start of the clip in NPZ Path and generate the prompts after it "
-             "(ARDY models). The result is a new NPZ; the source file is not changed.",
+        help="Keep the start of the clip in NPZ Path and generate the prompts after it. "
+             "The result is a new NPZ; the source file is not changed.",
     ))
     ptg.append(hou.IntParmTemplate(
         "continue_frame", "Continue at Frame", 1,

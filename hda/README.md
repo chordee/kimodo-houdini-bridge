@@ -54,15 +54,15 @@ normal use:
 | API Server URL | `http://localhost:8001` | URL of the running `kimodo_server`. Point at the GPU host if the server runs elsewhere. |
 | Download Dir | `$HIP/kimodo_cache` | Local folder where finished NPZ files are downloaded from the server over HTTP. |
 | Prompt | `a person walks forward` | Natural language description of the motion. Be specific about body part, direction, speed and style. |
-| Duration (s) | `3.0` | Length of the clip in seconds. At 30 fps, 3 s = 90 frames. |
-| Model | `Kimodo-SOMA-RP-v1.1` | Kimodo model variant. `RP` conditions on a rest pose; `SEED` uses a fixed seed for reproducibility. |
+| Duration (s) | `3.0` | Length of the clip in seconds, up to 10 s (Kimodo's per-prompt limit). At 30 fps, 3 s = 90 frames. |
+| Model | `Kimodo-SOMA-RP-v1.2` | Kimodo model variant, named by training data: `RP` = Bones Rigplay 1 (700 h mocap, recommended); `SEED` = BONES-SEED (288 h public subset, mainly for benchmark comparison). |
 | Force Regenerate | `off` | Bypass the server cache and re-run inference even if a matching clip exists. |
 | Constraints File | _(empty)_ | Optional [Kimodo constraints](https://research.nvidia.com/labs/sil/projects/kimodo/docs/key_concepts/constraints.html) JSON file (`*.json`). See [Constraints](#constraints-optional). |
 | Constraints JSON | _(empty)_ | Optional inline constraints JSON; takes precedence over Constraints File. |
 | Pose Constraint | `Full-Body` | How to use a posed skeleton on input 1: `Full-Body` (whole skeleton) or `End-Effector`. See [Pose constraints](#pose-constraints-input-1). |
 | Left/Right Hand/Foot | Right Hand | For `End-Effector`: which joints to pin (the rest of the body stays free). |
 | **Create Pose Rig** | — | Drops an independent A-pose rig (+ Rig Pose) into the network and wires it to input 1, ready to pose. |
-| Pose Keyframes | _(empty)_ | Frames to sample input 1 at, e.g. `0 45 89`. Empty = no pose constraint. |
+| Pose Keyframes | _(empty)_ | Houdini frames to sample input 1 at, e.g. `1 46 90`. Empty = no pose constraint. |
 | **Generate** | — | Submits the prompt to `<API Server URL>/generate` and returns immediately with a job ID. A background thread polls for progress, so Houdini stays responsive. When done, the NPZ is downloaded to **Download Dir**, **NPZ Path** is set, and the node recooks. |
 | **Cancel** | — | Cancels the job. A resident server can't interrupt an already-running generation — Cancel stops a queued job or discards the result. |
 | Status | _(read-only)_ | Live job state: `Queued`, `Running... (Ns)`, `Downloading...`, `Done (Ns)`, `Failed`, `Cancelled`. |
@@ -142,6 +142,9 @@ waypoint set (`frame_indices` + `[x, z]` pairs):
 [{"type": "root2d", "frame_indices": [0, 90], "smooth_root_2d": [[0, 0], [2, 1]]}]
 ```
 
+JSON `frame_indices` are Kimodo's 0-based frame indices: index `i` plays on Houdini
+frame `i + 1`. The geometry and pose inputs below take Houdini frame numbers instead.
+
 Other types (`fullbody`, `left-hand`/`right-hand`/`left-foot`/`right-foot`) also need
 per-joint rotations; author them in the Kimodo demo and export the JSON. Constraints are
 part of the cache key, so a new constraint set triggers a fresh generation.
@@ -150,7 +153,7 @@ part of the cache key, so a new constraint set triggers a fresh generation.
 geometry to the node's optional input. Each point's world XZ becomes a `smooth_root_2d`
 target (Houdini XZ maps 1:1 to Kimodo's space — you can trace over the node's own output
 trajectory). Points carrying an integer `frame` point attribute become **sparse waypoints**
-at those frames (you control the timing); otherwise the points, in order (e.g. a resampled
+at those Houdini frames (you control the timing); otherwise the points, in order (e.g. a resampled
 polyline), are spread evenly across the clip as a **denser path**. The geometry-derived
 `root2d` is appended to any JSON constraints above.
 
@@ -163,7 +166,7 @@ writing the per-joint JSON by hand:
    source + a KineFX **Rig Pose**) into the network and wires it into the node's
    **input 1** — nothing is wired from this node's own outputs, so there's no loop.
 2. Pose / keyframe that rig (on the Rig Pose) to define the poses you want to pin.
-3. Set **Pose Keyframes** to the frames to sample (e.g. `0 45 89`) and choose **Pose
+3. Set **Pose Keyframes** to the Houdini frames to sample (e.g. `1 46 90`) and choose **Pose
    Constraint** = Full-Body or End-Effector (for the latter, toggle which Hand/Foot to
    pin — the rest of the body stays free).
 
@@ -172,6 +175,23 @@ them to the server, which builds a `FullBodyConstraintSet` / `EndEffectorConstra
 directly (the same path Kimodo's demo uses). The conversion inverts the node's own forward
 transform, so the rig **must be one Create Pose Rig produced** (it loads the same A-pose in
 the expected rotation convention); an arbitrary rig won't convert correctly.
+
+### Scenes not at 30 fps
+
+Kimodo generates at 30 fps, and the node plays one clip frame per Houdini frame, so in a
+24 fps scene a clip plays 25% slow. To play it at the right speed, append a **Retime** SOP
+to the Animated Pose output:
+
+| Parameter | Value |
+| --- | --- |
+| Evaluation Mode | Speed (default) |
+| Speed | `30/$FPS` |
+| Input Range end | The clip's frame count, e.g. `150` for 5 s |
+| Output Range end | Past the end of your scene range |
+
+The default Input Range ends at frame 100, after which the motion holds, so set it to the
+clip length. Retime interpolates between clip frames. Time Warp also works but steps from
+one clip frame to the next.
 
 ### Caching
 
@@ -189,7 +209,7 @@ MOCK_MODE=0 docker compose -f docker-compose.bridge.yaml up api -d
 ```
 
 The model is preloaded from the local HuggingFace cache (offline), so the weights must
-be cached first (`huggingface-cli download nvidia/Kimodo-SOMA-RP-v1.1`). It then stays
+be cached first (`hf download nvidia/Kimodo-SOMA-RP-v1.2`). It then stays
 resident in VRAM while the api container runs — stop it to free VRAM.
 
 ---
@@ -230,3 +250,25 @@ Restart Houdini — the `kimodo_motion` SOP appears in the Tab menu under **Kimo
 ### Option B — Manual install
 
 In Houdini: **Assets → Install Asset Library…** → select `hda/kimodo_motion.hda/`.
+
+### Updating the HDA
+
+Save your scene and close Houdini **before** updating the repo, then reopen the
+scene. Reloading the HDA while a scene is open can switch existing nodes to a
+different **Model** when the menu order has changed between versions; reopening a
+saved scene keeps each node's choice.
+
+**Pose Keyframes** and the waypoint `frame` attribute now take Houdini frame numbers.
+Reopening an older scene does not convert them. For each node, pick one:
+
+- **Change nothing** (only when no value is `0`). The node still samples the pose rig on
+  the frames you list, and each pose and waypoint now lands on its own frame, one frame
+  earlier than before. JSON constraints do not move, so if the node also has JSON
+  constraints, the poses and waypoints shift one frame relative to them.
+- **Shift everything** (required when any value is `0`, which is now rejected). Add 1 to
+  every Pose Keyframes value and every waypoint `frame` on the node, and shift the pose
+  rig's animation one frame later. The node then sends exactly what it sent before.
+
+Shift the whole node, not single values: changing only a `0` can collide with an existing
+`1`, and shifting only the pose keyframes or only the waypoints moves them relative to each
+other. JSON `frame_indices` stay as they are; they are still Kimodo's 0-based indices.

@@ -41,7 +41,7 @@ _model_lock = asyncio.Lock()
 def _ensure_model(name: str):
     """Load (or reuse) the resident Kimodo model. The cache key is the resolved
     canonical model name, so aliases (e.g. an empty preload default and the HDA's
-    "Kimodo-SOMA-RP-v1.1") map to the same key and reuse the loaded model instead
+    "Kimodo-SOMA-RP-v1.2") map to the same key and reuse the loaded model instead
     of reloading. Single slot: a different model replaces the previous one to
     bound VRAM to one model at a time."""
     global _model, _model_key

@@ -169,7 +169,10 @@ try:
         if pts:
             xz = [[float(p.position()[0]), float(p.position()[2])] for p in pts]
             if geo.findPointAttrib("frame") is not None:
-                frames = [int(p.attribValue("frame")) for p in pts]
+                # `frame` is a Houdini frame number; the cook shows Kimodo index $F-1.
+                frames = [int(p.attribValue("frame")) - 1 for p in pts]
+                if min(frames) < 0:
+                    raise ValueError("Waypoint `frame` values must be >= 1 (Houdini frame numbers).")
             elif len(pts) > 1:
                 # SOMA models run at 30 fps: num_frames = int(duration * 30)
                 T = max(2, int(node.parm("duration").eval() * 30))
@@ -196,6 +199,8 @@ try:
     kf = node.parm("pose_keyframes").eval().strip()
     if len(ins) > 1 and ins[1] is not None and kf:
         frames = [int(x) for x in kf.replace(",", " ").split()]
+        if min(frames) < 1:
+            raise ValueError("Pose Keyframes must be >= 1 (Houdini frame numbers).")
         m = node.type().hdaModule()
         joints = list(m.SOMA77_JOINTS)
         tp = np.asarray(m.TPOSE_ROTS, dtype=float).reshape(-1, 3, 3)
@@ -224,7 +229,8 @@ try:
             hips = P[idx["Hips"]]
             sr_kf.append([hips[0], hips[2]])
         is_ee = node.parm("pose_type").evalAsString() == "End-Effector"
-        cdict = {"frame_indices": frames,
+        # Sampled at Houdini frame f, which the cook shows as Kimodo index f-1.
+        cdict = {"frame_indices": [f - 1 for f in frames],
                  "global_joints_positions": pos_kf,
                  "global_joints_rots": rot_kf,
                  "smooth_root_2d": sr_kf}
@@ -536,11 +542,12 @@ def build_hda(node_name, description, hda_path, generate_cb, skin_sections=None)
     ))
     ptg.append(hou.FloatParmTemplate(
         "duration", "Duration (s)", 1,
-        default_value=(3.0,), min=0.5, max=30.0,
+        default_value=(3.0,), min=0.5, max=10.0, max_is_strict=True,
+        help="Kimodo generates at most 10 s per prompt.",
     ))
     ptg.append(hou.MenuParmTemplate(
         "model", "Model",
-        ("Kimodo-SOMA-RP-v1.1", "Kimodo-SOMA-SEED-v1.1", "Kimodo-SOMA-RP-v1"),
+        ("Kimodo-SOMA-RP-v1.2", "Kimodo-SOMA-RP-v1.1", "Kimodo-SOMA-SEED-v1.1", "Kimodo-SOMA-RP-v1"),
         default_value=0,
     ))
     ptg.append(hou.ToggleParmTemplate(
@@ -581,8 +588,8 @@ def build_hda(node_name, description, hda_path, generate_cb, skin_sections=None)
     ptg.append(hou.StringParmTemplate(
         "pose_keyframes", "Pose Keyframes", 1,
         default_value=("",),
-        help="Frame numbers to sample the input-1 skeleton at, e.g. `0 45 89`. Empty = no "
-             "pose constraint.",
+        help="Houdini frame numbers to sample the input-1 skeleton at, e.g. `1 46 90`; the "
+             "generated clip matches each pose on the same frame. Empty = no pose constraint.",
     ))
     ptg.append(hou.ButtonParmTemplate(
         "make_pose_rig", "Create Pose Rig",

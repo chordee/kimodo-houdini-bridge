@@ -50,15 +50,15 @@ input 2 = **Animated Pose**(輸出 0)。mesh 會跟著動畫變形,rest 時回�
 | API Server URL | `http://localhost:8001` | 執行中的 `kimodo_server` 網址。伺服器在別台就指過去。 |
 | Download Dir | `$HIP/kimodo_cache` | 從伺服器透過 HTTP 下載 NPZ 的本機資料夾。 |
 | Prompt | `a person walks forward` | 動作的自然語言描述。越具體(部位、方向、速度、風格)越好。 |
-| Duration (s) | `3.0` | 片段長度(秒)。30 fps 下 3 秒 = 90 幀。 |
-| Model | `Kimodo-SOMA-RP-v1.1` | Kimodo 模型變體。`RP` 以 rest pose 為條件;`SEED` 固定種子可重現。 |
+| Duration (s) | `3.0` | 片段長度(秒),上限 10 秒(Kimodo 單一提示的上限)。30 fps 下 3 秒 = 90 幀。 |
+| Model | `Kimodo-SOMA-RP-v1.2` | Kimodo 模型變體,以訓練資料命名:`RP` = Bones Rigplay 1(700 小時動捕,建議使用);`SEED` = BONES-SEED(288 小時公開子集,主要用於 benchmark 比較)。 |
 | Force Regenerate | 關閉 | 繞過伺服器快取,即使有相同片段也強制重算。 |
 | Constraints File | _(空)_ | 選用的 [Kimodo constraints](https://research.nvidia.com/labs/sil/projects/kimodo/docs/key_concepts/constraints.html) JSON 檔(`*.json`)。見 [Constraints](#constraints選用)。 |
 | Constraints JSON | _(空)_ | 選用的內嵌 constraints JSON;非空時優先於 Constraints File。 |
 | Pose Constraint | `Full-Body` | input 1 的擺好骨架要怎麼用:`Full-Body`(整副)或 `End-Effector`。見 [Pose 約束](#pose-約束input-1)。 |
 | Left/Right Hand/Foot | Right Hand | `End-Effector` 時:要釘住哪些關節(其餘身體保持自由)。 |
 | **Create Pose Rig** | — | 在網路裡丟一個獨立 A-pose rig(+ Rig Pose)並接到 input 1,可直接擺。 |
-| Pose Keyframes | _(空)_ | 要取樣 input 1 的幀,例如 `0 45 89`。空 = 無 pose 約束。 |
+| Pose Keyframes | _(空)_ | 要取樣 input 1 的 Houdini 幀號,例如 `1 46 90`。空 = 無 pose 約束。 |
 | **Generate** | — | 送 prompt 到 `<API Server URL>/generate` 並立即返回 job ID。背景執行緒輪詢進度,Houdini 不凍結。完成後 NPZ 下載到 **Download Dir**、設定 **NPZ Path**、節點重新 cook。 |
 | **Cancel** | — | 取消工作。常駐伺服器無法中斷執行中的生成——Cancel 只停掉排隊中的工作或丟棄結果。 |
 | Status | _(唯讀)_ | 即時狀態:`Queued`、`Running... (N秒)`、`Downloading...`、`Done (N秒)`、`Failed`、`Cancelled`。 |
@@ -127,12 +127,15 @@ end-effector(手/腳)目標。提供一個 JSON **constraint dict 列表**,每�
 [{"type": "root2d", "frame_indices": [0, 90], "smooth_root_2d": [[0, 0], [2, 1]]}]
 ```
 
+JSON 的 `frame_indices` 是 Kimodo 從 0 起算的幀索引:索引 `i` 播放在 Houdini 第 `i + 1` 幀。
+下方的幾何與 pose 輸入則改用 Houdini 幀號。
+
 其他類型(`fullbody`、`left-hand`/`right-hand`/`left-foot`/`right-foot`)另需各關節旋轉;
 建議在 Kimodo demo 內授權後匯出 JSON。constraints 也納入快取鍵,新的 constraint 會觸發重新生成。
 
 **用幾何授權 `root2d`(input 0):** 不想寫 JSON 時,可把幾何接到節點的選用輸入。每個點的
 世界 XZ 會變成一個 `smooth_root_2d` 目標(Houdini XZ 與 Kimodo 空間 1:1 對應 —— 可直接描節點
-自己輸出的軌跡)。點上若帶整數 `frame` 屬性 → 變成那些幀的**稀疏 waypoint**(由你控制時機);
+自己輸出的軌跡)。點上若帶整數 `frame` 屬性 → 變成那些 Houdini 幀的**稀疏 waypoint**(由你控制時機);
 否則點依序(例如重取樣後的 polyline)均勻分布到整段片段,當成**較密的路徑**。由幾何產生的
 `root2d` 會接在上面的 JSON constraints 之後。
 
@@ -144,13 +147,28 @@ end-effector(手/腳)目標。提供一個 JSON **constraint dict 列表**,每�
    來源 + 一個 KineFX **Rig Pose**),並自動接到節點的 **input 1** —— 完全不從本節點的輸出
    牽線,所以沒有迴圈。
 2. 在那個 Rig Pose 上擺姿勢 / 打 keyframe,定義想釘住的 pose。
-3. 在 **Pose Keyframes** 填要取樣的幀(例如 `0 45 89`),並選 **Pose Constraint** =
+3. 在 **Pose Keyframes** 填要取樣的 Houdini 幀號(例如 `1 46 90`),並選 **Pose Constraint** =
    Full-Body 或 End-Effector(後者再勾要釘的 Hand/Foot,其餘身體保持自由)。
 
 每個 keyframe 會讀擺好骨架各關節的世界位置與旋轉,送到 server,由它直接建
 `FullBodyConstraintSet` / `EndEffectorConstraintSet`(與 Kimodo demo 相同路徑)。原理是把
 節點自身的前向變換反推回去,所以 rig **必須是 Create Pose Rig 產生的那一副**(它載入同一副
 A-pose、帶著預期的旋轉慣例);任意 rig 無法正確轉換。
+
+### 非 30 fps 的場景
+
+Kimodo 以 30 fps 生成,節點則是一個 Houdini 幀播一個片段幀,所以在 24 fps 場景會慢 25%。
+要以正確速度播放,在 Animated Pose 輸出後面接一個 **Retime** SOP:
+
+| 參數 | 值 |
+| --- | --- |
+| Evaluation Mode | Speed(預設) |
+| Speed | `30/$FPS` |
+| Input Range 結束幀 | 片段總幀數,例如 5 秒為 `150` |
+| Output Range 結束幀 | 超過場景的結束幀 |
+
+Input Range 預設只到第 100 幀,之後動作會停住,所以要設成片段長度。Retime 會在片段幀之間補間;
+Time Warp 也能用,但會逐格跳動。
 
 ### 快取
 
@@ -167,7 +185,7 @@ MOCK_MODE=0 docker compose -f docker-compose.bridge.yaml up api -d
 ```
 
 模型在啟動時從本機 HuggingFace 快取離線載入,所以權重要先快取
-(`huggingface-cli download nvidia/Kimodo-SOMA-RP-v1.1`)。之後模型常駐 VRAM,直到停掉 api 容器。
+(`hf download nvidia/Kimodo-SOMA-RP-v1.2`)。之後模型常駐 VRAM,直到停掉 api 容器。
 
 ---
 
@@ -206,3 +224,20 @@ cp kimodo-houdini-bridge.json ~/houdiniXX.Y/packages/
 ### 方式 B — 手動安裝
 
 Houdini:**Assets → Install Asset Library…** → 選 `hda/kimodo_motion.hda/`。
+
+### 更新 HDA
+
+更新 repo **之前**請先存檔並關閉 Houdini,更新後再重新開啟場景。若版本之間的選單順序有變動,
+在場景開啟時重新載入 HDA,可能會讓既有節點的 **Model** 變成別的模型;重新開啟已存檔的場景則會保留各節點原本的選擇。
+
+**Pose Keyframes** 與路徑點的 `frame` 屬性現在使用 Houdini 幀號。重新開啟舊場景不會自動轉換。
+每個節點二選一:
+
+- **完全不改**(僅限沒有任何值為 `0`)。節點仍在你列出的幀讀取 pose rig,每個姿勢與路徑點
+  現在會出現在自己那一幀,比以前早一幀。JSON 約束不會移動,所以節點若同時有 JSON 約束,
+  姿勢與路徑點相對於它們會差一幀。
+- **全部位移**(只要有任何值為 `0` 就必須這樣做,`0` 現在會被拒絕)。把該節點每個 Pose Keyframes 值
+  與每個路徑點 `frame` 值都加 1,並把 pose rig 的動畫往後移一幀。節點送出的內容就會與以前完全相同。
+
+要以整個節點為單位位移,不要只改個別的值:只改 `0` 可能會跟原本的 `1` 重複;只位移 pose keyframes
+或只位移路徑點,兩者之間的相對時間會跑掉。JSON 的 `frame_indices` 不用改,它們仍是 Kimodo 從 0 起算的索引。

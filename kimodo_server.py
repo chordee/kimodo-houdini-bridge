@@ -327,6 +327,38 @@ def _ardy_continue(model, init_feats, total, text_for_window, motion_mask, obser
     return motion[:, :total]
 
 
+# Frames over which a continuation eases from the kept clip into ARDY's motion.
+ARDY_SEAM_FADE_FRAMES = 10
+
+
+def _ease_onto_kept(output, last_kept_local, last_kept_root, skeleton):
+    """Ease generated frames onto the last kept frame.
+
+    ARDY works on a latent encoding of the kept frames, so its own version of the
+    last kept frame (output's frame 0) is a few millimetres off the real one, and
+    splicing the real frames onto its motion shows as a jump in speed. Apply the
+    difference at frame 0 to the generated frames and fade it out over
+    ARDY_SEAM_FADE_FRAMES, then rerun forward kinematics.
+    """
+    import torch
+    from ardy.geometry import axis_angle_to_matrix, matrix_to_axis_angle
+
+    local, root = output["local_rot_mats"][0], output["root_positions"][0]
+    target = torch.as_tensor(last_kept_local, dtype=local.dtype, device=local.device)
+    offset = torch.as_tensor(last_kept_root, dtype=root.dtype, device=root.device) - root[0]
+    rotvec = matrix_to_axis_angle(target @ local[0].transpose(-1, -2))
+    t = torch.arange(local.shape[0], device=local.device, dtype=local.dtype)
+    w = 0.5 * (1 + torch.cos(torch.pi * (t / ARDY_SEAM_FADE_FRAMES).clamp(max=1)))
+    local = axis_angle_to_matrix(w[:, None, None] * rotvec) @ local
+    root = root + w[:, None] * offset
+    global_rot_mats, posed_joints, _ = skeleton.fk(local[None], root[None])
+    output.update(local_rot_mats=local[None], root_positions=root[None],
+                  global_rot_mats=global_rot_mats, posed_joints=posed_joints)
+    if "smooth_root_pos" in output:
+        output["smooth_root_pos"] = output["smooth_root_pos"].clone()
+        output["smooth_root_pos"][0, :, [0, 2]] += w[:, None] * offset[[0, 2]]
+
+
 def _infer_ardy(req: "GenerateRequest", out_path: pathlib.Path) -> None:
     """Mirrors ardy/scripts/generate.py main() with its defaults, for one sample.
     With continue_npz, the existing clip seeds the history (see _ardy_continue)."""
@@ -401,7 +433,8 @@ def _infer_ardy(req: "GenerateRequest", out_path: pathlib.Path) -> None:
                 observed_motion[:, off:] if observed_motion is not None else None,
                 int(model.diffusion.num_base_steps), (2.0, 2.0), history_frames,
             )
-            output = rep.inverse(motion[:, keep - off:total - off], is_normalized=True)
+            # One frame early: ARDY's own version of the last kept frame, for the seam.
+            output = rep.inverse(motion[:, keep - 1 - off:total - off], is_normalized=True)
         else:
             # A fresh clip runs ARDY's own batch generation. For a timeline, swap in
             # each window's prompt by wrapping ARDY's private _generate_window, so this
@@ -437,7 +470,8 @@ def _infer_ardy(req: "GenerateRequest", out_path: pathlib.Path) -> None:
             output = rep.inverse(motion, is_normalized=True)
 
     # Post-process only the generated frames; kept frames stay as they were.
-    new_constraints = [c.crop_move(keep, total) for c in constraint_lst] if keep else constraint_lst
+    first = keep - 1 if keep else 0
+    new_constraints = [c.crop_move(first, total) for c in constraint_lst] if keep else constraint_lst
     new_constraints = [c for c in new_constraints if len(c.frame_indices) > 0]
     output.update(post_process_motion(
         output["local_rot_mats"], output["root_positions"], output["foot_contacts"],
@@ -445,13 +479,17 @@ def _infer_ardy(req: "GenerateRequest", out_path: pathlib.Path) -> None:
     ))
     if isinstance(model.skeleton, SOMASkeleton30):
         output = model.skeleton.output_to_SOMASkeleton77(output)
+    if prefix:
+        _ease_onto_kept(output, prefix["local_rot_mats"][keep - 1], prefix["root_positions"][keep - 1],
+                        getattr(model.skeleton, "somaskel77", model.skeleton))
     output = to_numpy(output)
     single = {
         k: (v[0] if hasattr(v, "shape") and len(v.shape) > 0 and v.shape[0] == 1 else v)
         for k, v in output.items()
     }
     if prefix:
-        single = {k: np.concatenate([prefix[k].astype(v.dtype), v]) for k, v in single.items() if k in prefix}
+        # Frame 0 is ARDY's version of the last kept frame; the kept frame stays.
+        single = {k: np.concatenate([prefix[k].astype(v.dtype), v[1:]]) for k, v in single.items() if k in prefix}
     np.savez(str(out_path), fps=np.asarray(fps), **single)
 
 

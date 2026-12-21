@@ -156,13 +156,12 @@ backend.
 - The result is a new NPZ that **NPZ Path** switches to; the source file is not changed.
 - Constraint frames count over the result. The kept frames cannot be constrained, and
   a root path without a `frame` attribute is spread over the new frames only.
-- **ARDY** uses the kept frames as its motion history. In tests the seam showed as a
-  one-frame change in speed rather than a jump in position: joint acceleration at the
-  seam was 10 to 11 m/s², the largest in each clip, against about 7 m/s² at the 95th
-  percentile of the rest.
+- **ARDY** uses the kept frames as its motion history, and the first 10 new frames are
+  eased onto the last kept frame. In tests the joint acceleration at the seam was 1.4
+  to 1.6 m/s², below the median of each clip.
 - **Kimodo** has no history input. It starts the new part on the last 5 kept frames,
-  the way it joins the prompts of a timeline. In tests the seam was smoother than
-  ARDY's: 2.4 and 5.5 m/s² in two clips. With Kimodo, the constraints can only be the
+  the way it joins the prompts of a timeline. In tests the joint acceleration at the
+  seam was 2.4 and 5.5 m/s² in two clips. With Kimodo, the constraints can only be the
   ones this node builds (root path, Pose Keyframes and the `fullbody-global` and
   `ee-global` JSON types), and the first prompt can run 5 frames past 10 s.
 

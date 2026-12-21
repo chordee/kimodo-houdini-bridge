@@ -18,7 +18,7 @@ The numbers below come from a few single runs on one machine (see
 | Longest prompt | 10 s | 30 s (tested) |
 | Prompt timeline | Native multi-prompt, 5-frame blend between prompts | Prompt changes snap to 2 s windows and take time to show |
 | Constraints | root path, full-body, end-effector | Same types and HDA workflow |
-| Continue an existing clip | Pins the new part's first 5 frames to the kept ones; smoother seam in tests | Uses the kept frames as history |
+| Continue an existing clip | Pins the new part's first 5 frames to the kept ones | Uses the kept frames as history; smoother seam in tests |
 | Output | SOMA77 NPZ at 30 fps | Same, plus `fps` and `text` keys |
 | Model choices in the menu | 4 (v1.2, v1.1, SEED v1.1, v1) | 1 |
 | Weights | 1.1 GB | 0.73 GB |
@@ -110,7 +110,10 @@ Both backends can continue an existing clip (**Continue From NPZ** on the node),
 different ways:
 
 - **ARDY** takes past motion as history by design, and the bridge seeds that history
-  with the kept frames of the source clip.
+  with the kept frames of the source clip. ARDY works on a latent encoding of that
+  history, so its own version of the last kept frame is about 4 mm per joint off the
+  real one. The bridge eases the first 10 new frames by that difference so the seam
+  does not jump.
 - **Kimodo** has no history input. The bridge does what Kimodo's multi-prompt mode does
   between prompts: the new part starts on the last 5 kept frames, pinned with full-body
   and hand and foot constraints, with the root moved to the origin and the start
@@ -126,13 +129,15 @@ noted:
 | Kept frames | Bit-identical to the source | Bit-identical to the source |
 | Turn around | Turned 177° | Turned 179° |
 | Waypoint error | 0.047 m | 0.025 m |
-| Joint acceleration at the seam | 2.4 and 5.5 m/s² | 10 to 11 m/s² (4 runs) |
-| Seam's rank in its clip | 14th and 99th percentile | Largest in every clip |
+| Joint acceleration at the seam | 2.4 and 5.5 m/s² | 1.4 to 1.6 m/s² (4 runs) |
+| Seam against the rest of its clip | 14th and 99th percentile | Below the median in every run |
 
-ARDY's seam is a one-frame change in speed, not a jump in position: the joints moved
-0.015 m across it, less than the 0.026 to 0.033 m of a typical frame, with or without
-post-processing. Kimodo's seam matched the motion around it in the Kimodo clip; in the
-ARDY clip it was above the 95th percentile of 3.8 m/s² but about half of ARDY's.
+Without the ease, ARDY's seam was 10 to 11 m/s² in the same 4 runs, the largest in
+every clip. Easing over 5, 10 or 20 frames gave much the same result; the bridge uses
+10. Over the eased frames the acceleration peaked at 2.9 to 3.2 m/s², below each
+clip's 95th percentile, and the waypoint error did not change. Kimodo's seam matched
+the motion around it in the Kimodo clip; in the ARDY clip it was above the 95th
+percentile of 3.8 m/s².
 
 Continuing with Kimodo accepts only the constraint types the node builds (`root2d`,
 `fullbody-global` and `ee-global`), because the bridge moves each constraint into the

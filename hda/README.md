@@ -155,8 +155,11 @@ the rest.
   way Kimodo joins the prompts of a timeline. In tests the joint acceleration at the
   seam was 2.4 and 5.5 m/s² in two clips.
 - The constraints can only be the ones this node builds (root path, Pose Keyframes and
-  the `fullbody-global` and `ee-global` JSON types), and the first prompt can run 5
-  frames past 10 s.
+  the `fullbody-global` and `ee-global` JSON types).
+- The first prompt is still limited to 10 s. The server generates up to 5 extra frames
+  in front of it to overlap the kept ones, and removes them from the result.
+- The source must be a SOMA77 clip whose arrays all have the same frame count. A source
+  with four `foot_contacts` channels gives a result with four.
 
 ### Constraints (optional)
 
@@ -234,9 +237,14 @@ one clip frame to the next.
 ### Caching
 
 The server caches results by a SHA-256 hash of `prompt + duration + model + constraints`,
-plus the prompt timeline when **Additional Prompts** is used.
+plus the prompt timeline when **Additional Prompts** is used, and the source NPZ and the
+number of kept frames when **Continue From NPZ** is on.
 Re-running with identical settings returns instantly (Status shows `Done (cached)`); enable
 **Force Regenerate** to bypass it.
+
+After a continued clip finishes, **NPZ Path** points to the result, so pressing Generate
+again continues that new clip instead of returning the cached one. To reuse the cached
+result, set **NPZ Path** back to the original source and keep the other settings the same.
 
 ### Prerequisites
 
@@ -291,6 +299,17 @@ Restart Houdini — the `kimodo_motion` SOP appears in the Tab menu under **Kimo
 In Houdini: **Assets → Install Asset Library…** → select `hda/kimodo_motion.hda/`.
 
 ### Updating the HDA
+
+Update the server together with the HDA: copy `kimodo_server.py` and
+`docker-compose.bridge.yaml` to the Kimodo directory again, then recreate the api
+container there:
+
+```bash
+MOCK_MODE=0 docker compose -f docker-compose.bridge.yaml up api -d --force-recreate
+```
+
+With an older server, the node refuses to send **Additional Prompts** or
+**Continue From NPZ**.
 
 Save your scene and close Houdini **before** updating the repo, then reopen the
 scene. Reloading the HDA while a scene is open can switch existing nodes to a

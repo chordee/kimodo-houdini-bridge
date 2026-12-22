@@ -87,7 +87,7 @@ docker compose -f docker-compose.bridge.yaml ps
 
 # Live inference (preloads the model — watch the log for "Application startup complete")
 MOCK_MODE=0 docker compose -f docker-compose.bridge.yaml up api -d
-curl http://localhost:8001/health     # {"status":"ok","mock_mode":false}
+curl http://localhost:8001/health     # {"status":"ok","mock_mode":false,"features":["segments","continue_npz"]}
 ```
 
 > **Mock mode** (`MOCK_MODE=1`, the default) skips inference and returns

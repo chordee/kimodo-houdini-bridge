@@ -154,16 +154,19 @@ try:
     for i in range(1, node.parm("extra_prompts").eval() + 1):
         timeline.append((node.parm("seg_prompt%d" % i).eval(), node.parm("seg_duration%d" % i).eval()))
     total_duration = sum(d for _, d in timeline)
+    # SOMA models run at 30 fps and the server rounds each prompt down to whole
+    # frames. The tolerance keeps float error from losing one (4.1 * 30 is 122.99...).
+    seg_frames = [int(d * 30 + 1e-6) for _, d in timeline]
 
     # Kimodo generates at most 10 s per prompt. The whole timeline is capped at 30 s,
     # the longest tested.
     if any(d > 10.0 for _, d in timeline):
         raise ValueError("Each prompt's duration is limited to 10 s.")
-    if any(d < 1 / 30 for _, d in timeline):
+    if min(seg_frames) < 1:
         raise ValueError("Every prompt needs at least one frame (1/30 s).")
-    if int(timeline[0][1] * 30) < 5:
+    if seg_frames[0] < 5:
         raise ValueError("The first prompt needs at least 5 frames (1/6 s).")
-    if total_duration > 30.0:
+    if total_duration > 30.0 + 1e-6:   # allow float error in the sum
         raise ValueError("The total duration of all prompts is limited to 30 s (now %g s)." % total_duration)
 
     # Continue the clip in NPZ Path: keep its first frames, generate the prompts
@@ -206,10 +209,8 @@ try:
                 if min(frames) < 0:
                     raise ValueError("Waypoint `frame` values must be >= 1 (Houdini frame numbers).")
             elif len(pts) > 1:
-                # SOMA models run at 30 fps and the server rounds each prompt down to
-                # whole frames: int(duration * 30). When continuing, spread the path
-                # over the new frames only.
-                T = max(2, sum(int(d * 30) for _, d in timeline))
+                # When continuing, spread the path over the new frames only.
+                T = max(2, sum(seg_frames))
                 frames = [keep + int(round(i * (T - 1) / (len(pts) - 1))) for i in range(len(pts))]
             elif keep:
                 # A single point without `frame` places the start, which the kept
@@ -284,6 +285,17 @@ try:
         else:
             cdict["type"] = "fullbody-global"
         constraints = (constraints or []) + [cdict]
+
+    # An older server ignores fields it does not know and would return a clip that
+    # looks finished but lacks the timeline or the kept frames.
+    needs = (["segments"] if len(timeline) > 1 else []) + (["continue_npz"] if continue_npz else [])
+    if needs:
+        health = requests.get(f"{url}/health", timeout=10)
+        health.raise_for_status()
+        if not set(needs) <= set(health.json().get("features", [])):
+            raise ValueError("The Kimodo server is too old for Additional Prompts and Continue From NPZ. "
+                             "Copy the current kimodo_server.py to the Kimodo folder and restart the api "
+                             "container.")
 
     resp = requests.post(
         f"{url}/generate",

@@ -133,8 +133,9 @@ Kimodo 內部表示,未經 SOMA77 展開——同樣讀得進來,見下方說明
   沒有 `frame` 屬性的單一路徑點代表起點,而起點已由保留的幀決定,所以節點會拒絕它:請加上 `frame` 屬性或多放幾個點。
 - Kimodo 沒有歷史輸入,所以新的部分會從最後 5 個保留幀開始,做法跟 Kimodo 接續時間軸各段提示相同。
   測試中接縫的關節加速度在兩段片段分別是 2.4 和 5.5 m/s²。
-- 約束只能是本節點產生的類型(根路徑、Pose Keyframes,以及 JSON 的 `fullbody-global` 和 `ee-global`),
-  而且第一個提示可以比 10 秒多 5 幀。
+- 約束只能是本節點產生的類型(根路徑、Pose Keyframes,以及 JSON 的 `fullbody-global` 和 `ee-global`)。
+- 第一個提示的上限仍是 10 秒。伺服器會在它前面多生成最多 5 幀,用來與保留的幀重疊,並從結果中移除。
+- 來源必須是 SOMA77 片段,且所有陣列的幀數相同。來源的 `foot_contacts` 若是四通道,結果也會是四通道。
 
 ### Constraints（選用）
 
@@ -201,8 +202,11 @@ Time Warp 也能用,但會逐格跳動。
 ### 快取
 
 伺服器以 `prompt + duration + model + constraints` 的 SHA-256 雜湊為鍵快取,使用 **Additional Prompts** 時
-也會納入提示時間軸。相同設定再跑會
+也會納入提示時間軸,開啟 **Continue From NPZ** 時則會納入來源 NPZ 與保留幀數。相同設定再跑會
 即時回傳(Status 顯示 `Done (cached)`);開 **Force Regenerate** 可繞過。
+
+接續完成後,**NPZ Path** 會指向結果,所以再按一次 Generate 會接續這個新片段,而不是回傳快取。
+要重用快取的結果,請把 **NPZ Path** 改回原本的來源,其他設定保持不變。
 
 ### 前置條件
 
@@ -255,6 +259,15 @@ cp kimodo-houdini-bridge.json ~/houdiniXX.Y/packages/
 Houdini:**Assets → Install Asset Library…** → 選 `hda/kimodo_motion.hda/`。
 
 ### 更新 HDA
+
+伺服器要跟 HDA 一起更新:把 `kimodo_server.py` 和 `docker-compose.bridge.yaml` 重新複製到 Kimodo 目錄,
+再於該目錄重建 api 容器:
+
+```bash
+MOCK_MODE=0 docker compose -f docker-compose.bridge.yaml up api -d --force-recreate
+```
+
+伺服器版本較舊時,節點會拒絕送出 **Additional Prompts** 或 **Continue From NPZ**。
 
 更新 repo **之前**請先存檔並關閉 Houdini,更新後再重新開啟場景。若版本之間的選單順序有變動,
 在場景開啟時重新載入 HDA,可能會讓既有節點的 **Model** 變成別的模型;重新開啟已存檔的場景則會保留各節點原本的選擇。

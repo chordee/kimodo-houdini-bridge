@@ -78,7 +78,7 @@ docker compose -f docker-compose.bridge.yaml ps
 
 # Live 推論（預載模型 —— log 出現 "Application startup complete" 才就緒）
 MOCK_MODE=0 docker compose -f docker-compose.bridge.yaml up api -d
-curl http://localhost:8001/health     # {"status":"ok","mock_mode":false}
+curl http://localhost:8001/health     # {"status":"ok","mock_mode":false,"features":["segments","continue_npz"]}
 ```
 
 > **Mock 模式**（`MOCK_MODE=1`,預設）跳過推論、回傳 `output/dev_reference.npz`

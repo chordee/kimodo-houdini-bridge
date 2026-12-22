@@ -134,9 +134,6 @@ def _kimodo_continue_constraints(req: "GenerateRequest", prefix: dict, model):
     import torch
     from kimodo.motion_rep.feature_utils import compute_heading_angle
 
-    for key in ("posed_joints", "global_rot_mats"):
-        if key not in prefix:
-            raise ValueError(f"Continuing with Kimodo needs {key!r} in the NPZ.")
     keep = len(prefix["root_positions"])
     k = min(KIMODO_TRANSITION_FRAMES, keep)
     t0 = keep - k                                   # result frame of the new clip's frame 0
@@ -194,7 +191,7 @@ def _infer_resident(req: "GenerateRequest", out_path: pathlib.Path) -> None:
     model = _ensure_model(req.model)
     timeline = _timeline(req)
     texts = [p for p, _ in timeline]
-    num_frames = [int(float(d) * model.fps) for _, d in timeline]
+    num_frames = [_frame_count(d, model.fps) for _, d in timeline]
     prefix = _load_continue_npz(req)
     heading, r0, shared = None, None, 0
     constraints = req.constraints
@@ -244,6 +241,9 @@ def _infer_resident(req: "GenerateRequest", out_path: pathlib.Path) -> None:
                 single[key] = single[key].copy()
                 single[key][..., 0] += r0[0]
                 single[key][..., 2] += r0[1]
+        if "foot_contacts" in prefix and prefix["foot_contacts"].shape[1] == 4:
+            # A 4-channel source has no ToeEnd copies; keep its layout.
+            single["foot_contacts"] = single["foot_contacts"][:, [0, 1, 3, 4]]
         single = {k: np.concatenate([prefix[k].astype(v.dtype), v[shared:]])
                   for k, v in single.items() if k in prefix}
     save_kimodo_npz(str(out_path), single)
@@ -282,6 +282,22 @@ class GenerateRequest(BaseModel):
     continue_frames: Optional[int] = None
 
 
+# Per-frame arrays of a SOMA77 clip and the shape of one frame. Other arrays in the
+# NPZ to continue are ignored.
+_CONTINUE_REQUIRED = {
+    "root_positions": [(3,)],
+    "posed_joints": [(77, 3)],
+    "global_rot_mats": [(77, 3, 3)],
+    "local_rot_mats": [(77, 3, 3)],
+}
+_CONTINUE_OPTIONAL = {
+    "smooth_root_pos": [(3,)],
+    "global_root_heading": [(2,)],
+    "posed_joints_norootpos": [(30, 3)],
+    "foot_contacts": [(6,), (4,)],
+}
+
+
 def _load_continue_npz(req: GenerateRequest) -> Optional[dict]:
     """The kept frames of the clip to continue, as per-frame arrays, or None."""
     if not req.continue_npz:
@@ -289,16 +305,27 @@ def _load_continue_npz(req: GenerateRequest) -> Optional[dict]:
     import base64
     import io
     data = np.load(io.BytesIO(base64.b64decode(req.continue_npz)))
-    for key in ("local_rot_mats", "root_positions"):
+    for key in _CONTINUE_REQUIRED:
         if key not in data.files:
             raise ValueError(f"The NPZ to continue has no {key!r} array.")
-    n = len(data["root_positions"])
-    if data["local_rot_mats"].shape[1:] != (77, 3, 3):
-        raise ValueError("The NPZ to continue must be a SOMA77 clip.")
+    known = {**_CONTINUE_REQUIRED, **_CONTINUE_OPTIONAL}
+    clip = {k: data[k] for k in known if k in data.files}
+    n = len(clip["root_positions"])
+    for key, arr in clip.items():
+        allowed = [(n, *shape) for shape in known[key]]
+        if arr.shape not in allowed:
+            raise ValueError(f"The NPZ to continue must be a SOMA77 clip: {key!r} has shape {arr.shape}, "
+                             f"expected {' or '.join(map(str, allowed))}.")
     keep = n if req.continue_frames is None else req.continue_frames
     if not 0 < keep <= n:
         raise ValueError(f"continue_frames must be in 1..{n} for this clip.")
-    return {k: data[k][:keep] for k in data.files if data[k].ndim > 0 and len(data[k]) == n}
+    return {k: arr[:keep] for k, arr in clip.items()}
+
+
+def _frame_count(seconds: float, fps: float = 30) -> int:
+    """Whole frames in a duration, rounded down. The tolerance keeps float error
+    from losing a frame: 4.1 * 30 is 122.99999999999999. The HDA uses the same rule."""
+    return int(seconds * fps + 1e-6)
 
 
 def _timeline(req: GenerateRequest) -> list[tuple[str, float]]:
@@ -333,7 +360,9 @@ def _cache_key(prompt: str, duration: float, model: str, constraints=None, segme
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "mock_mode": MOCK_MODE}
+    # An older server silently ignores request fields it does not know, so the HDA
+    # checks `features` before it sends one of these.
+    return {"status": "ok", "mock_mode": MOCK_MODE, "features": ["segments", "continue_npz"]}
 
 
 @app.get("/jobs/{job_id}/download")
@@ -357,12 +386,12 @@ def download_job(job_id: str) -> FileResponse:
 async def generate(req: GenerateRequest) -> JobStatus:
     durations = [d for _, d in _timeline(req)]
     # Kimodo runs at 30 fps; a shorter prompt would get 0 frames.
-    if not all(1 / 30 <= d <= MAX_SEGMENT for d in durations):
+    if not all(0 < d <= MAX_SEGMENT and _frame_count(d) >= 1 for d in durations):
         raise HTTPException(422, f"each prompt's duration must be in [1/30, {MAX_SEGMENT:g}] s.")
-    if sum(durations) > MAX_TOTAL:
+    if sum(durations) > MAX_TOTAL + 1e-6:   # allow float error in the sum
         raise HTTPException(422, f"total duration must be at most {MAX_TOTAL:g} s.")
     # Kimodo smooths the first prompt's root path on its own, which fails on 3 frames.
-    if int(durations[0] * 30) < KIMODO_MIN_FIRST_FRAMES:
+    if _frame_count(durations[0]) < KIMODO_MIN_FIRST_FRAMES:
         raise HTTPException(422, f"the first prompt needs at least {KIMODO_MIN_FIRST_FRAMES} frames "
                                  f"({KIMODO_MIN_FIRST_FRAMES}/30 s).")
     job_id = uuid.uuid4().hex

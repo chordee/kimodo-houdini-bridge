@@ -7,7 +7,7 @@ history. The bridge ran it as a second backend for testing. It was not kept: in 
 tests it gave no gain over Kimodo for offline clips in Houdini, and it cost a second
 image and a dependence on ARDY's private methods.
 
-The ARDY backend is in commit `d320f95` on the `feat/ardy-backend` branch, with its
+The ARDY backend is kept at the `ardy-backend-eval` tag (commit `d320f95`), with its
 setup steps, if you want to test a newer ARDY release the same way.
 
 ## Results
@@ -49,4 +49,4 @@ Check the two failures first, since they decided this evaluation:
 2. Run a timeline whose prompts need distinct actions, such as run, jump, fall and
    stand up, and check that each action appears.
 
-If both pass, restore the backend from `d320f95` and repeat the other rows above.
+If both pass, restore the backend from the `ardy-backend-eval` tag and repeat the other rows above.

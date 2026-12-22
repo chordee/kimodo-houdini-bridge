@@ -19,7 +19,7 @@ seed, so each run differs, and most results below are from a few runs.
 | Question | ARDY | Kimodo |
 | --- | --- | --- |
 | Does one prompt keep going past 10 s? | Walking stopped part way in 2 of 4 runs of 30 s. "a person running forward" slowed to a stop after 2 to 3 s in all 6 runs, including 2 through ARDY's own `generate.py`. | Not applicable: 10 s per prompt. |
-| Does a prompt timeline change action? | Walk 4 s, jump 3 s, sit 4 s: jumped in 1 of 3 runs. Run 4 s, jump 4 s, fall 4 s, stand up 3 to 5 s: never jumped in 2 runs, fell once. | Walk, jump, sit: all three. Run, jump, fall, stand up: the first three; it stayed on the ground. |
+| Does a prompt timeline change action? | Walk 4 s, jump 3 s, sit 4 s: jumped in 1 of 3 runs. Run 4 s, jump 4 s, fall 4 s, stand up 3 to 5 s: never jumped in 2 runs, fell once. | Walk, jump, sit: jumped in 3 of 4 runs, one of them a small hop; walked and sat in all. Run, jump, fall, stand up: the first three; it stayed on the ground. |
 | Can it continue an existing clip? | Yes. Seam acceleration 1.4 to 1.6 m/s² over 4 runs, after a 10-frame ease the bridge added. | Yes, by pinning the first 5 new frames to the kept ones. Seam 2.4 and 5.5 m/s² in 2 runs. |
 | Waypoint error | 0.01 to 0.03 m | 0.03 to 0.09 m |
 | Time for a 3 s prompt | 39 s | 52 s |

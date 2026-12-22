@@ -183,8 +183,8 @@ def _kimodo_continue_constraints(req: "GenerateRequest", prefix: dict, model):
 
 def _infer_resident(req: "GenerateRequest", out_path: pathlib.Path) -> None:
     """Blocking in-process inference. Mirrors kimodo/scripts/generate.py main().
-    With continue_npz, the new clip
-    opens on the kept frames (see _kimodo_continue_constraints)."""
+    With continue_npz, the new clip opens on the kept frames (see
+    _kimodo_continue_constraints)."""
     import torch
     from kimodo.exports.motion_io import save_kimodo_npz
 

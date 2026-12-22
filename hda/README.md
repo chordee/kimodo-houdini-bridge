@@ -136,6 +136,8 @@ on the floor" for 4 s.
   is the last frame of a 4 s first prompt.
 - Kimodo generates the segments one after another and blends 5 frames between them, so
   each new prompt starts with a short transition.
+- Results are random, and an action can be missing: in tests of walk, jump, sit, the jump
+  did not appear in 1 of 4 runs. Turn on **Force Regenerate** and generate again.
 
 ### Continuing a clip (optional)
 

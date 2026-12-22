@@ -244,7 +244,8 @@ def _infer_resident(req: "GenerateRequest", out_path: pathlib.Path) -> None:
         if "foot_contacts" in prefix and prefix["foot_contacts"].shape[1] == 4:
             # A 4-channel source has no ToeEnd copies; keep its layout.
             single["foot_contacts"] = single["foot_contacts"][:, [0, 1, 3, 4]]
-        single = {k: np.concatenate([prefix[k].astype(v.dtype), v[shared:]])
+        # No cast: NumPy widens the result if needed, so the kept values stay exact.
+        single = {k: np.concatenate([prefix[k], v[shared:]])
                   for k, v in single.items() if k in prefix}
     save_kimodo_npz(str(out_path), single)
 
@@ -296,6 +297,8 @@ _CONTINUE_OPTIONAL = {
     "posed_joints_norootpos": [(30, 3)],
     "foot_contacts": [(6,), (4,)],
 }
+# Size limit for the clip to continue: about 10 minutes of float32 arrays.
+MAX_CONTINUE_BYTES = 128 * 1024 * 1024
 
 
 def _load_continue_npz(req: GenerateRequest) -> Optional[dict]:
@@ -304,22 +307,53 @@ def _load_continue_npz(req: GenerateRequest) -> Optional[dict]:
         return None
     import base64
     import io
-    data = np.load(io.BytesIO(base64.b64decode(req.continue_npz)))
-    for key in _CONTINUE_REQUIRED:
-        if key not in data.files:
-            raise ValueError(f"The NPZ to continue has no {key!r} array.")
+    import math
+    import zipfile
+    from numpy.lib import format as npy
+
+    too_big = f"The NPZ to continue is larger than {MAX_CONTINUE_BYTES // 2**20} MB."
+    if len(req.continue_npz) * 3 // 4 > MAX_CONTINUE_BYTES:
+        raise ValueError(too_big)
     known = {**_CONTINUE_REQUIRED, **_CONTINUE_OPTIONAL}
-    clip = {k: data[k] for k in known if k in data.files}
-    n = len(clip["root_positions"])
-    for key, arr in clip.items():
-        allowed = [(n, *shape) for shape in known[key]]
-        if arr.shape not in allowed:
-            raise ValueError(f"The NPZ to continue must be a SOMA77 clip: {key!r} has shape {arr.shape}, "
-                             f"expected {' or '.join(map(str, allowed))}.")
-    keep = n if req.continue_frames is None else req.continue_frames
-    if not 0 < keep <= n:
-        raise ValueError(f"continue_frames must be in 1..{n} for this clip.")
-    return {k: arr[:keep] for k, arr in clip.items()}
+    with zipfile.ZipFile(io.BytesIO(base64.b64decode(req.continue_npz))) as zf:
+        names = set(zf.namelist())
+        for key in _CONTINUE_REQUIRED:
+            if f"{key}.npy" not in names:
+                raise ValueError(f"The NPZ to continue has no {key!r} array.")
+        keys = [k for k in known if f"{k}.npy" in names]
+        if sum(zf.getinfo(f"{k}.npy").file_size for k in keys) > MAX_CONTINUE_BYTES:
+            raise ValueError(too_big)
+
+        # Check every header before loading any data: NumPy allocates the declared
+        # shape up front, even when the file holds less.
+        n, declared = None, 0
+        for key in keys:                    # root_positions comes first and sets n
+            with zf.open(f"{key}.npy") as fh:
+                read_header = {(1, 0): npy.read_array_header_1_0,
+                               (2, 0): npy.read_array_header_2_0}.get(npy.read_magic(fh))
+                if read_header is None:
+                    raise ValueError(f"The NPZ to continue has an unsupported {key!r} array.")
+                shape, _, dtype = read_header(fh)
+            if n is None and len(shape) == 2:
+                n = shape[0]
+            allowed = [("T" if n is None else n, *s) for s in known[key]]
+            if shape not in allowed:
+                raise ValueError(f"The NPZ to continue must be a SOMA77 clip: {key!r} has shape {shape}, "
+                                 f"expected {' or '.join('(' + ', '.join(map(str, a)) + ')' for a in allowed)}.")
+            if dtype.kind not in "fiub":
+                raise ValueError(f"The NPZ to continue has a non-numeric {key!r} array ({dtype}).")
+            declared += math.prod(shape) * dtype.itemsize
+        if declared > MAX_CONTINUE_BYTES:
+            raise ValueError(too_big)
+        keep = n if req.continue_frames is None else req.continue_frames
+        if not 0 < keep <= n:
+            raise ValueError(f"continue_frames must be in 1..{n} for this clip.")
+
+        clip = {}
+        for key in keys:
+            with zf.open(f"{key}.npy") as fh:
+                clip[key] = npy.read_array(fh, allow_pickle=False)[:keep]
+    return clip
 
 
 def _frame_count(seconds: float, fps: float = 30) -> int:

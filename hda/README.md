@@ -160,8 +160,9 @@ the rest.
   the `fullbody-global` and `ee-global` JSON types).
 - The first prompt is still limited to 10 s. The server generates up to 5 extra frames
   in front of it to overlap the kept ones, and removes them from the result.
-- The source must be a SOMA77 clip whose arrays all have the same frame count. A source
-  with four `foot_contacts` channels gives a result with four.
+- The source must be a SOMA77 clip whose arrays all have the same frame count, up to
+  128 MB (about 10 minutes). A source with four `foot_contacts` channels gives a result
+  with four.
 
 ### Constraints (optional)
 

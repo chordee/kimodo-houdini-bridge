@@ -50,7 +50,10 @@ input 2 = **Animated Pose**(輸出 0)。mesh 會跟著動畫變形,rest 時回�
 | API Server URL | `http://localhost:8001` | 執行中的 `kimodo_server` 網址。伺服器在別台就指過去。 |
 | Download Dir | `$HIP/kimodo_cache` | 從伺服器透過 HTTP 下載 NPZ 的本機資料夾。 |
 | Prompt | `a person walks forward` | 動作的自然語言描述。越具體(部位、方向、速度、風格)越好。 |
-| Duration (s) | `3.0` | 片段長度(秒),上限 10 秒(Kimodo 單一提示的上限)。30 fps 下 3 秒 = 90 幀。 |
+| Duration (s) | `3.0` | 片段長度(秒),上限 10 秒(Kimodo 單一提示的上限),至少 5 幀(1/6 秒)。30 fps 下 3 秒 = 90 幀。使用 **Additional Prompts** 時,這裡只代表第一個提示的長度。 |
+| Additional Prompts | _(無)_ | 接在第一個提示之後依序播放的其他提示,各自有自己的長度。見[提示時間軸](#提示時間軸選用)。 |
+| Continue From NPZ | 關 | 保留 **NPZ Path** 片段的開頭,在它之後生成提示的內容。見[接續既有片段](#接續既有片段選用)。 |
+| Continue at Frame | `0` | 要保留到來源片段的哪一幀(Houdini 幀號)。`0` 代表保留整段,也就是在片段後面接著延長。 |
 | Model | `Kimodo-SOMA-RP-v1.2` | Kimodo 模型變體,以訓練資料命名:`RP` = Bones Rigplay 1(700 小時動捕,建議使用);`SEED` = BONES-SEED(288 小時公開子集,主要用於 benchmark 比較)。 |
 | Force Regenerate | 關閉 | 繞過伺服器快取,即使有相同片段也強制重算。 |
 | Constraints File | _(空)_ | 選用的 [Kimodo constraints](https://research.nvidia.com/labs/sil/projects/kimodo/docs/key_concepts/constraints.html) JSON 檔(`*.json`)。見 [Constraints](#constraints選用)。 |
@@ -107,6 +110,33 @@ Kimodo 內部表示,未經 SOMA77 展開——同樣讀得進來,見下方說明
 
 常見用途:在 `contact == 1` 期間鎖住腳部以消除腳滑,或偵測 `0` → `1` 的轉換作為腳步事件,
 用來驅動塵土、貼花或音效。
+
+### 提示時間軸(選用)
+
+**Prompt** 與 **Duration** 是第一段。**Additional Prompts** 的每一列會在它之後再加一段,片段會依序
+播放這些提示,例如先「a person walks forward」4 秒,再「a person jumps in place」3 秒,最後
+「a person sits down on the floor」4 秒。
+
+- 片段長度是各段長度相加,上限 30 秒。每個提示最多 10 秒。
+- 約束的幀號以整條時間軸計算,所以第一段長 4 秒時,Houdini 第 120 幀的路徑點就是第一段的最後一幀。
+- Kimodo 會一段接一段生成,段與段之間以 5 幀過場銜接,所以每個新提示的開頭會有短暫的過場。
+- 生成結果有隨機性,動作可能不會出現:測試「走、跳、坐」時,4 次裡有 1 次沒跳。遇到時打開 **Force Regenerate** 再生成一次。
+
+### 接續既有片段(選用)
+
+打開 **Continue From NPZ**,就會以 **NPZ Path** 的片段為基礎,而不是從頭生成。例如延長一段滿意的片段,
+或保留前 3 秒、重新生成後面的部分。
+
+- 來源的第 1 幀到 **Continue at Frame** 會原封不動保留,提示(**Prompt**、**Duration** 與
+  **Additional Prompts**)的內容接在後面生成。`0` 代表保留整段。
+- 結果是一個新的 NPZ,**NPZ Path** 會改指向它;來源檔案不會被修改。
+- 約束的幀號以結果計算。保留的幀不能加約束;沒有 `frame` 屬性的根路徑只會分布在新生成的幀上。
+  沒有 `frame` 屬性的單一路徑點代表起點,而起點已由保留的幀決定,所以節點會拒絕它:請加上 `frame` 屬性或多放幾個點。
+- Kimodo 沒有歷史輸入,所以新的部分會從最後 5 個保留幀開始,做法跟 Kimodo 接續時間軸各段提示相同。
+  測試中接縫的關節加速度在兩段片段分別是 2.4 和 5.5 m/s²。
+- 約束只能是本節點產生的類型(根路徑、Pose Keyframes,以及 JSON 的 `fullbody-global` 和 `ee-global`)。
+- 第一個提示的上限仍是 10 秒。伺服器會在它前面多生成最多 5 幀,用來與保留的幀重疊,並從結果中移除。
+- 來源必須是 SOMA77 片段,所有陣列的幀數相同,且不超過 128 MB(約 10 分鐘)。來源的 `foot_contacts` 若是四通道,結果也會是四通道。
 
 ### Constraints（選用）
 
@@ -172,8 +202,12 @@ Time Warp 也能用,但會逐格跳動。
 
 ### 快取
 
-伺服器以 `prompt + duration + model + constraints` 的 SHA-256 雜湊為鍵快取。相同設定再跑會
+伺服器以 `prompt + duration + model + constraints` 的 SHA-256 雜湊為鍵快取,使用 **Additional Prompts** 時
+也會納入提示時間軸,開啟 **Continue From NPZ** 時則會納入來源 NPZ 與保留幀數。相同設定再跑會
 即時回傳(Status 顯示 `Done (cached)`);開 **Force Regenerate** 可繞過。
+
+接續完成後,**NPZ Path** 會指向結果,所以再按一次 Generate 會接續這個新片段,而不是回傳快取。
+要重用快取的結果,請把 **NPZ Path** 改回原本的來源,其他設定保持不變。
 
 ### 前置條件
 
@@ -226,6 +260,15 @@ cp kimodo-houdini-bridge.json ~/houdiniXX.Y/packages/
 Houdini:**Assets → Install Asset Library…** → 選 `hda/kimodo_motion.hda/`。
 
 ### 更新 HDA
+
+伺服器要跟 HDA 一起更新:把 `kimodo_server.py` 和 `docker-compose.bridge.yaml` 重新複製到 Kimodo 目錄,
+再於該目錄重建 api 容器:
+
+```bash
+MOCK_MODE=0 docker compose -f docker-compose.bridge.yaml up api -d --force-recreate
+```
+
+伺服器版本較舊時,節點會拒絕送出 **Additional Prompts** 或 **Continue From NPZ**。
 
 更新 repo **之前**請先存檔並關閉 Houdini,更新後再重新開啟場景。若版本之間的選單順序有變動,
 在場景開啟時重新載入 HDA,可能會讓既有節點的 **Model** 變成別的模型;重新開啟已存檔的場景則會保留各節點原本的選擇。

@@ -87,7 +87,7 @@ docker compose -f docker-compose.bridge.yaml ps
 
 # Live inference (preloads the model — watch the log for "Application startup complete")
 MOCK_MODE=0 docker compose -f docker-compose.bridge.yaml up api -d
-curl http://localhost:8001/health     # {"status":"ok","mock_mode":false}
+curl http://localhost:8001/health     # {"status":"ok","mock_mode":false,"features":["segments","continue_npz"]}
 ```
 
 > **Mock mode** (`MOCK_MODE=1`, the default) skips inference and returns
@@ -105,9 +105,9 @@ curl http://localhost:8001/health     # {"status":"ok","mock_mode":false}
 
 ```bash
 # Linux / macOS
-$HFS/bin/hython -m pip install requests scipy numpy
+$HFS/bin/hython -m pip install requests numpy
 # Windows (adjust the HFS path)
-"C:\Program Files\Side Effects Software\Houdini 21.0.xxx\bin\hython.exe" -m pip install requests scipy numpy
+"C:\Program Files\Side Effects Software\Houdini 21.0.xxx\bin\hython.exe" -m pip install requests numpy
 ```
 
 ## 7. Install & use the HDA

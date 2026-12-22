@@ -54,7 +54,10 @@ normal use:
 | API Server URL | `http://localhost:8001` | URL of the running `kimodo_server`. Point at the GPU host if the server runs elsewhere. |
 | Download Dir | `$HIP/kimodo_cache` | Local folder where finished NPZ files are downloaded from the server over HTTP. |
 | Prompt | `a person walks forward` | Natural language description of the motion. Be specific about body part, direction, speed and style. |
-| Duration (s) | `3.0` | Length of the clip in seconds, up to 10 s (Kimodo's per-prompt limit). At 30 fps, 3 s = 90 frames. |
+| Duration (s) | `3.0` | Length of the clip in seconds, up to 10 s (Kimodo's per-prompt limit) and at least 5 frames (1/6 s). At 30 fps, 3 s = 90 frames. With **Additional Prompts**, this is the length of the first prompt only. |
+| Additional Prompts | _(none)_ | More prompts that play after the first one, each with its own duration. See [Prompt timeline](#prompt-timeline-optional). |
+| Continue From NPZ | off | Keep the start of the clip in **NPZ Path** and generate the prompts after it. See [Continuing a clip](#continuing-a-clip-optional). |
+| Continue at Frame | `0` | Last frame of the source clip to keep, as a Houdini frame number. `0` keeps the whole clip, so the prompts extend it. |
 | Model | `Kimodo-SOMA-RP-v1.2` | Kimodo model variant, named by training data: `RP` = Bones Rigplay 1 (700 h mocap, recommended); `SEED` = BONES-SEED (288 h public subset, mainly for benchmark comparison). |
 | Force Regenerate | `off` | Bypass the server cache and re-run inference even if a matching clip exists. |
 | Constraints File | _(empty)_ | Optional [Kimodo constraints](https://research.nvidia.com/labs/sil/projects/kimodo/docs/key_concepts/constraints.html) JSON file (`*.json`). See [Constraints](#constraints-optional). |
@@ -119,6 +122,47 @@ planted"; use `ToeBase` in that case.
 Typical uses: locking a foot in place while `contact == 1` to kill foot skating, or
 detecting the `0` → `1` transition as a footstep event to drive dust, decals or audio
 cues.
+
+### Prompt timeline (optional)
+
+**Prompt** and **Duration** are the first segment. Each entry in **Additional Prompts**
+adds a segment after it, so the clip plays the prompts in order, for example "a person
+walks forward" for 4 s, then "a person jumps in place" for 3 s, then "a person sits down
+on the floor" for 4 s.
+
+- The clip length is the sum of the durations, up to 30 s. Each prompt can be at most
+  10 s long.
+- Constraint frames count over the whole timeline, so a waypoint at Houdini frame 120
+  is the last frame of a 4 s first prompt.
+- Kimodo generates the segments one after another and blends 5 frames between them, so
+  each new prompt starts with a short transition.
+- Results are random, and an action can be missing: in tests of walk, jump, sit, the jump
+  did not appear in 1 of 4 runs. Turn on **Force Regenerate** and generate again.
+
+### Continuing a clip (optional)
+
+Turn on **Continue From NPZ** to build on the clip in **NPZ Path** instead of starting
+from scratch, for example to extend a clip you like, or to keep its first 3 s and redo
+the rest.
+
+- Frames 1 to **Continue at Frame** of the source are kept unchanged, and the prompts
+  (**Prompt**, **Duration** and **Additional Prompts**) are generated after them. `0`
+  keeps the whole clip.
+- The result is a new NPZ that **NPZ Path** switches to; the source file is not changed.
+- Constraint frames count over the result. The kept frames cannot be constrained, and
+  a root path without a `frame` attribute is spread over the new frames only. A single
+  point without a `frame` attribute places the start, which the kept frames already
+  set, so the node refuses it: give it a `frame` attribute or add more points.
+- Kimodo has no history input, so the new part starts on the last 5 kept frames, the
+  way Kimodo joins the prompts of a timeline. In tests the joint acceleration at the
+  seam was 2.4 and 5.5 m/s² in two clips.
+- The constraints can only be the ones this node builds (root path, Pose Keyframes and
+  the `fullbody-global` and `ee-global` JSON types).
+- The first prompt is still limited to 10 s. The server generates up to 5 extra frames
+  in front of it to overlap the kept ones, and removes them from the result.
+- The source must be a SOMA77 clip whose arrays all have the same frame count, up to
+  128 MB (about 10 minutes). A source with four `foot_contacts` channels gives a result
+  with four.
 
 ### Constraints (optional)
 
@@ -195,9 +239,15 @@ one clip frame to the next.
 
 ### Caching
 
-The server caches results by a SHA-256 hash of `prompt + duration + model + constraints`.
+The server caches results by a SHA-256 hash of `prompt + duration + model + constraints`,
+plus the prompt timeline when **Additional Prompts** is used, and the source NPZ and the
+number of kept frames when **Continue From NPZ** is on.
 Re-running with identical settings returns instantly (Status shows `Done (cached)`); enable
 **Force Regenerate** to bypass it.
+
+After a continued clip finishes, **NPZ Path** points to the result, so pressing Generate
+again continues that new clip instead of returning the cached one. To reuse the cached
+result, set **NPZ Path** back to the original source and keep the other settings the same.
 
 ### Prerequisites
 
@@ -252,6 +302,17 @@ Restart Houdini — the `kimodo_motion` SOP appears in the Tab menu under **Kimo
 In Houdini: **Assets → Install Asset Library…** → select `hda/kimodo_motion.hda/`.
 
 ### Updating the HDA
+
+Update the server together with the HDA: copy `kimodo_server.py` and
+`docker-compose.bridge.yaml` to the Kimodo directory again, then recreate the api
+container there:
+
+```bash
+MOCK_MODE=0 docker compose -f docker-compose.bridge.yaml up api -d --force-recreate
+```
+
+With an older server, the node refuses to send **Additional Prompts** or
+**Continue From NPZ**.
 
 Save your scene and close Houdini **before** updating the repo, then reopen the
 scene. Reloading the HDA while a scene is open can switch existing nodes to a

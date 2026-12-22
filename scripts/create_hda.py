@@ -140,7 +140,7 @@ _cook()
 """
 
 _GENERATE_CB = r"""
-import json, threading, time, requests, hou
+import base64, json, os, threading, time, requests, hou
 import numpy as np
 
 node         = kwargs["node"]
@@ -148,6 +148,41 @@ url          = node.parm("server_url").eval().rstrip("/")
 download_dir = node.parm("download_dir").eval()
 
 try:
+    # Prompt timeline: Prompt / Duration is the first segment, then each Additional
+    # Prompts entry plays after it in order.
+    timeline = [(node.parm("prompt").eval(), node.parm("duration").eval())]
+    for i in range(1, node.parm("extra_prompts").eval() + 1):
+        timeline.append((node.parm("seg_prompt%d" % i).eval(), node.parm("seg_duration%d" % i).eval()))
+    total_duration = sum(d for _, d in timeline)
+    # SOMA models run at 30 fps and the server rounds each prompt down to whole
+    # frames. The tolerance keeps float error from losing one (4.1 * 30 is 122.99...).
+    seg_frames = [int(d * 30 + 1e-6) for _, d in timeline]
+
+    # Kimodo generates at most 10 s per prompt. The whole timeline is capped at 30 s,
+    # the longest tested.
+    if any(d > 10.0 for _, d in timeline):
+        raise ValueError("Each prompt's duration is limited to 10 s.")
+    if min(seg_frames) < 1:
+        raise ValueError("Every prompt needs at least one frame (1/30 s).")
+    if seg_frames[0] < 5:
+        raise ValueError("The first prompt needs at least 5 frames (1/6 s).")
+    if total_duration > 30.0 + 1e-6:   # allow float error in the sum
+        raise ValueError("The total duration of all prompts is limited to 30 s (now %g s)." % total_duration)
+
+    # Continue the clip in NPZ Path: keep its first frames, generate the prompts
+    # after them. The result is a new NPZ; the source file is not changed.
+    continue_npz, keep = None, 0
+    if node.parm("continue_on").eval():
+        src = node.parm("npz_path").eval()
+        if not src or not os.path.isfile(src):
+            raise ValueError("Continue From NPZ needs an existing clip in NPZ Path.")
+        clip_len = len(np.load(src)["root_positions"])
+        keep = node.parm("continue_frame").eval() or clip_len
+        if not 1 <= keep <= clip_len:
+            raise ValueError("Continue at Frame must be between 1 and %d, the clip length." % clip_len)
+        with open(src, "rb") as fh:
+            continue_npz = base64.b64encode(fh.read()).decode("ascii")
+
     # Optional Kimodo constraints: the inline JSON wins; otherwise read the file.
     raw = node.parm("constraints_json").eval().strip()
     if not raw:
@@ -174,9 +209,14 @@ try:
                 if min(frames) < 0:
                     raise ValueError("Waypoint `frame` values must be >= 1 (Houdini frame numbers).")
             elif len(pts) > 1:
-                # SOMA models run at 30 fps: num_frames = int(duration * 30)
-                T = max(2, int(node.parm("duration").eval() * 30))
-                frames = [int(round(i * (T - 1) / (len(pts) - 1))) for i in range(len(pts))]
+                # When continuing, spread the path over the new frames only.
+                T = max(2, sum(seg_frames))
+                frames = [keep + int(round(i * (T - 1) / (len(pts) - 1))) for i in range(len(pts))]
+            elif keep:
+                # A single point without `frame` places the start, which the kept
+                # frames already set.
+                raise ValueError("When continuing, give a single waypoint a `frame` attribute, "
+                                 "or add more points.")
             else:
                 frames = [0]
             # dedup by frame (keep first), sort by frame
@@ -246,14 +286,31 @@ try:
             cdict["type"] = "fullbody-global"
         constraints = (constraints or []) + [cdict]
 
+    # An older server ignores fields it does not know and would return a clip that
+    # looks finished but lacks the timeline or the kept frames.
+    needs = (["segments"] if len(timeline) > 1 else []) + (["continue_npz"] if continue_npz else [])
+    if needs:
+        health = requests.get(f"{url}/health", timeout=10)
+        health.raise_for_status()
+        if not set(needs) <= set(health.json().get("features", [])):
+            raise ValueError("The Kimodo server is too old for Additional Prompts and Continue From NPZ. "
+                             "Copy the current kimodo_server.py to the Kimodo folder and restart the api "
+                             "container.")
+
     resp = requests.post(
         f"{url}/generate",
         json={
             "prompt":      node.parm("prompt").eval(),
-            "duration":    node.parm("duration").eval(),
+            "duration":    total_duration,
             "model":       node.parm("model").evalAsString(),
             "force":       bool(node.parm("force").eval()),
             "constraints": constraints,
+            # Sent only for a timeline, so single-prompt requests and their cache
+            # entries stay as before.
+            "segments":    [{"prompt": p, "duration": d} for p, d in timeline]
+                           if len(timeline) > 1 else None,
+            "continue_npz":    continue_npz,
+            "continue_frames": keep or None,
         },
         timeout=30,
     )
@@ -544,6 +601,31 @@ def build_hda(node_name, description, hda_path, generate_cb, skin_sections=None)
         "duration", "Duration (s)", 1,
         default_value=(3.0,), min=0.5, max=10.0, max_is_strict=True,
         help="Kimodo generates at most 10 s per prompt.",
+    ))
+    extra_prompts = hou.FolderParmTemplate(
+        "extra_prompts", "Additional Prompts",
+        parm_templates=(
+            hou.StringParmTemplate("seg_prompt#", "Prompt", 1, default_value=("",)),
+            hou.FloatParmTemplate("seg_duration#", "Duration (s)", 1, default_value=(3.0,),
+                                  min=0.5, max=10.0, max_is_strict=True),
+        ),
+        folder_type=hou.folderType.MultiparmBlock,
+    )
+    extra_prompts.setHelp("Prompts that play after the first one, in order. Total of all "
+                          "prompts: up to 30 s. Constraint frames count over the whole timeline.")
+    ptg.append(extra_prompts)
+    ptg.append(hou.ToggleParmTemplate(
+        "continue_on", "Continue From NPZ",
+        default_value=False,
+        help="Keep the start of the clip in NPZ Path and generate the prompts after it. "
+             "The result is a new NPZ; the source file is not changed.",
+    ))
+    ptg.append(hou.IntParmTemplate(
+        "continue_frame", "Continue at Frame", 1,
+        default_value=(0,), min=0, max=900,
+        tags={"disablewhen": "{ continue_on == 0 }"},
+        help="Last frame of the source clip to keep (Houdini frame number). 0 keeps the "
+             "whole clip, so the prompts extend it.",
     ))
     ptg.append(hou.MenuParmTemplate(
         "model", "Model",

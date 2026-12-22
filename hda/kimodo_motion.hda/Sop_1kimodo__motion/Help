@@ -42,7 +42,21 @@ Prompt:
 
 Duration (s):
     Length of the generated motion in seconds, up to 10 s (Kimodo's per-prompt
-    limit). At 30 fps, 3 s = 90 frames.
+    limit). At 30 fps, 3 s = 90 frames. With __Additional Prompts__, this is the
+    length of the first prompt only.
+
+Additional Prompts:
+    More prompts that play after the first one, in order, each with its own
+    duration of up to 10 s. The clip length is the sum, up to 30 s. Constraint
+    frames count over the whole timeline.
+
+Continue From NPZ / Continue at Frame:
+    Build on the clip in __NPZ Path__ instead of starting from scratch. Frames
+    1 to __Continue at Frame__ are kept unchanged and the
+    prompts are generated after them; `0` keeps the whole clip, so the prompts
+    extend it. The result is a new NPZ; the source file is not changed.
+    Constraint frames count over the result, and the kept frames cannot be
+    constrained.
 
 Model:
     Kimodo model variant. Default: Kimodo-SOMA-RP-v1.2.

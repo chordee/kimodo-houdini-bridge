@@ -73,6 +73,7 @@ Diffusion runs on GPU (~3–4 GB VRAM resident); text encoding is offloaded to C
 - [Setup Guide](docs/setup.md) ([繁體中文](docs/setup.zh-TW.md)) — step-by-step environment setup, Docker deployment, and HDA installation
 - [HDA Documentation](hda/README.md) — node parameters, output attributes, NPZ format explanation
 - [HDA Documentation (繁體中文)](hda/README.zh-TW.md)
+- [ARDY evaluation](docs/ardy-evaluation.md) — why the bridge runs Kimodo only, with test results
 
 ---
 
